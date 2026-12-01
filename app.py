@@ -90,7 +90,7 @@ def chamar_llm(mensagens: list) -> dict:
     try:
         # Chamada à API do Groq com suporte a ferramentas
         response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",  # Modelo robusto da Groq (ou llama3-8b-8192)
+            model="qwen3.8-27b",  # Modelo robusto da Groq (ou llama3-8b-8192)
             messages=mensagens_completas,
             tools=TOOLS_SCHEMA,
             tool_choice="auto", # O modelo decide quando chamar a ferramenta
