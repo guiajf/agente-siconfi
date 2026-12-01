@@ -7,7 +7,7 @@ from groq import Groq
 # --- Configuração ---
 # O Streamlit Cloud fornece a chave via st.secrets ou variável de ambiente.
 # Para testar localmente, você pode definir a variável de ambiente GROQ_API_KEY.
-API_KEY = os.environ.get("GROQ_API_KEY") 
+API_KEY = os.environ.get("GROQ_SICONFI_API_KEY") 
 
 MEMORY_FILE = Path("memory.json")
 LOG_FILE = "agent.log"
