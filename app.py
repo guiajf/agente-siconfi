@@ -317,3 +317,33 @@ if prompt := st.chat_input("Qual sua pergunta sobre o município?"):
             st.markdown(resposta)
         
         st.session_state.messages.append({"role": "assistant", "content": resposta})
+
+# --- Rodapé ---
+st.markdown("""
+<style>
+.footer {
+    position: fixed;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    background-color: transparent;
+    color: #6c757d;
+    text-align: center;
+    padding: 10px;
+    font-size: 14px;
+    z-index: 100;
+}
+.footer a {
+    color: #007bff;
+    text-decoration: none;
+    font-weight: bold;
+}
+.footer a:hover {
+    text-decoration: underline;
+}
+</style>
+<div class="footer">
+    Desenvolvido por <a href="https://ferreiraguilher.me" target="_blank">Guilherme Ferreira</a> | 
+    <a href="https://github.com/guiajf" target="_blank">GitHub</a>
+</div>
+""", unsafe_allow_html=True)
