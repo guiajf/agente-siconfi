@@ -1,26 +1,31 @@
 import streamlit as st
 import json
 import logging
-from pathlib import Path
 import os
+import pandas as pd
+from pathlib import Path
 from groq import Groq
 
-# --- Configuração ---
-# O Streamlit Cloud fornece a chave via st.secrets ou variável de ambiente.
-# Para testar localmente, você pode definir a variável de ambiente GROQ_API_KEY.
+# --- Configurações Iniciais ---
+st.set_page_config(page_title="Agente Fiscal SICONFI", page_icon="🤖", layout="wide")
 
-API_KEY = st.secrets["GROQ_SICONFI_API_KEY"]
-
-MEMORY_FILE = Path("memory.json")
-LOG_FILE = "agent.log"
-
+# Configuração de Logs (para monitoramento no Streamlit Cloud)
 logging.basicConfig(
-    filename=LOG_FILE,
+    filename="agent.log",
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s'
 )
 
+# Recupera a chave da API dos Secrets do Streamlit
+try:
+    API_KEY = st.secrets["GROQ_SICONFI_API_KEY"]
+except Exception:
+    # Fallback para teste local (variável de ambiente)
+    API_KEY = os.environ.get("GROQ_SICONFI_API_KEY", "")
+
 # --- Memória (Longo Prazo) ---
+MEMORY_FILE = Path("memory.json")
+
 def carregar_memoria():
     if MEMORY_FILE.exists():
         return json.loads(MEMORY_FILE.read_text())
@@ -29,42 +34,133 @@ def carregar_memoria():
 def salvar_memoria(memoria):
     MEMORY_FILE.write_text(json.dumps(memoria, indent=2))
 
-# --- Ferramentas (Tools) ---
-def consultar_rgf(ano: int, cod_ibge: int) -> str:
-    """Busca dados do Relatório de Gestão Fiscal (RGF) no SICONFI."""
+# --- Funções das Ferramentas (Tools) ---
+
+def consultar_rgf_bruto(ano: int, cod_ibge: int) -> str:
+    """Busca dados brutos do RGF (usado para consultas específicas)."""
+    logging.info(f"Tool: consultar_rgf_bruto(ano={ano}, cod_ibge={cod_ibge})")
     try:
         from siconfipy import get_fiscal
         dados = get_fiscal(year=[ano], period=[3], cod=cod_ibge)
         
-        # --- FILTRO CORRETIVO AQUI ---
-        # Tenta filtrar apenas a linha de totalização de 12 meses
-        # (O nome exato da coluna pode variar; use o diagnóstico para confirmar)
+        # Filtra apenas a conta de Despesa com Pessoal para não sobrecarregar o contexto
+        dados = dados[dados['conta'].str.contains('PESSOAL', case=False, na=False)]
+        
+        # Prioriza a linha de totalização
         if 'coluna' in dados.columns:
-            dados_totais = dados[dados['coluna'].str.contains('ÚLTIMOS 12 MESES|TOTAL', case=False, na=False)]
-            if not dados_totais.empty:
-                dados = dados_totais
-        # -----------------------------
+            totais = dados[dados['coluna'].str.contains('ÚLTIMOS 12 MESES', case=False, na=False)]
+            if not totais.empty:
+                dados = totais
 
-        resumo = dados[['conta', 'valor']].head(10).to_string()
-        return f"Dados do RGF para {cod_ibge} em {ano}:\n{resumo}"
+        if dados.empty:
+            return f"Não foram encontrados dados de pessoal no RGF para {cod_ibge} em {ano}."
+
+        resumo = dados[['conta', 'valor']].head(5).to_string()
+        return f"Dados brutos do RGF para {cod_ibge} em {ano}:\n{resumo}"
     except Exception as e:
         return f"Erro ao consultar RGF: {e}"
 
-# Lista de ferramentas permitidas (Allow-list)
+def calcular_indicador_endividamento(ano: int, cod_ibge: int) -> str:
+    """Calcula a Dívida Consolidada / RCL e a nota CAPAG."""
+    logging.info(f"Tool: calcular_indicador_endividamento(ano={ano}, cod_ibge={cod_ibge})")
+    try:
+        from siconfipy import get_fiscal
+        rgf = get_fiscal(year=[ano], period=[3], cod=cod_ibge)
+        
+        # Extração da Dívida (Anexo 02)
+        divida = rgf[
+            (rgf['anexo'].str.contains('Anexo 02', na=False, case=False)) &
+            (rgf['conta'].str.contains('DÍVIDA CONSOLIDADA', case=False, na=False)) &
+            (~rgf['conta'].str.contains('LÍQUIDA', case=False, na=False))
+        ]
+        
+        # Extração da RCL (Anexo 02 ou 06)
+        rcl = rgf[
+            (rgf['anexo'].str.contains('Anexo 0[26]', regex=True, na=False, case=False)) &
+            (rgf['conta'].str.contains('RECEITA CORRENTE LÍQUIDA - RCL', case=False, na=False))
+        ]
+        
+        if divida.empty or rcl.empty:
+            return f"Dados de Dívida ou RCL não encontrados no SICONFI para {cod_ibge} em {ano}."
+            
+        valor_divida = divida['valor'].max()
+        valor_rcl = rcl['valor'].max()
+        
+        if valor_rcl == 0:
+            return "RCL igual a zero. Não é possível calcular o indicador."
+            
+        percentual = (valor_divida / valor_rcl) * 100
+        
+        # Classificação CAPAG
+        if percentual < 60:
+            nota = "A (Excelente)"
+        elif percentual <= 100:
+            nota = "B (Atenção)"
+        else:
+            nota = "C (Crítico)"
+            
+        return (f"Indicador de Endividamento (CAPAG) para {cod_ibge} em {ano}:\n"
+                f"- Dívida Consolidada: R$ {valor_divida:,.2f}\n"
+                f"- RCL: R$ {valor_rcl:,.2f}\n"
+                f"- Percentual: {percentual:.2f}%\n"
+                f"- Classificação: {nota}")
+    except Exception as e:
+        return f"Erro ao calcular endividamento: {e}"
+
+def calcular_limite_pessoal(ano: int, cod_ibge: int) -> str:
+    """Calcula o percentual da DTP sobre a RCL e verifica o limite da LRF."""
+    logging.info(f"Tool: calcular_limite_pessoal(ano={ano}, cod_ibge={cod_ibge})")
+    try:
+        from siconfipy import get_fiscal
+        rgf = get_fiscal(year=[ano], period=[3], cod=cod_ibge)
+        
+        # Extração da DTP
+        dtp = rgf[
+            (rgf['anexo'].str.contains('Anexo 06', na=False)) &
+            (rgf['coluna'].str.contains('VALOR', na=False)) &
+            (rgf['conta'].str.fullmatch('Despesa Total com Pessoal - DTP', case=True, na=False))
+        ]
+        
+        # Extração da RCL
+        rcl = rgf[
+            (rgf['anexo'].str.contains('Anexo 06', na=False)) &
+            (rgf['conta'].str.fullmatch('Receita Corrente Líquida', case=True, na=False))
+        ]
+        
+        if dtp.empty or rcl.empty:
+            return f"Dados de Despesa com Pessoal ou RCL não encontrados para {cod_ibge} em {ano}."
+            
+        valor_dtp = dtp['valor'].sum()
+        valor_rcl = rcl['valor'].sum()
+        
+        if valor_rcl == 0:
+            return "RCL igual a zero. Não é possível calcular o indicador."
+            
+        percentual = (valor_dtp / valor_rcl) * 100
+        status = "ACIMA do limite (Alerta Vermelho)" if percentual > 54 else "DENTRO do limite"
+        
+        return (f"Despesa com Pessoal para {cod_ibge} em {ano}:\n"
+                f"- DTP: R$ {valor_dtp:,.2f}\n"
+                f"- RCL: R$ {valor_rcl:,.2f}\n"
+                f"- Percentual: {percentual:.2f}%\n"
+                f"- Status: {status} (Limite LRF: 54%)")
+    except Exception as e:
+        return f"Erro ao calcular limite de pessoal: {e}"
+
+# --- Registro das Ferramentas (Allow-list) ---
 TOOLS = {
-    "consultar_rgf": {
-        "func": consultar_rgf,
-        "description": "Consulta dados do RGF (Relatório de Gestão Fiscal) no SICONFI. Requer 'ano' (int) e 'cod_ibge' (int)."
-    }
+    "consultar_rgf_bruto": {"func": consultar_rgf_bruto},
+    "calcular_indicador_endividamento": {"func": calcular_indicador_endividamento},
+    "calcular_limite_pessoal": {"func": calcular_limite_pessoal}
 }
 
-# Definição das ferramentas no formato JSON esperado pela Groq/OpenAI
+# --- Schema das Ferramentas para o LLM (Groq) ---
 TOOLS_SCHEMA = [
     {
         "type": "function",
         "function": {
-            "name": "consultar_rgf",
-            "description": "Consulta dados do RGF (Relatório de Gestão Fiscal) no SICONFI.",
+            "name": "consultar_rgf_bruto",
+            "description": "Consulta dados brutos do RGF. Use APENAS para ver tabelas ou listas de contas.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -74,27 +170,54 @@ TOOLS_SCHEMA = [
                 "required": ["ano", "cod_ibge"]
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "calcular_indicador_endividamento",
+            "description": "Calcula a Dívida Consolidada / RCL e a nota CAPAG (A, B ou C).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ano": {"type": "integer", "description": "Ano da consulta"},
+                    "cod_ibge": {"type": "integer", "description": "Código IBGE do município"}
+                },
+                "required": ["ano", "cod_ibge"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "calcular_limite_pessoal",
+            "description": "Calcula o percentual da Despesa com Pessoal sobre a RCL e verifica o limite da LRF (54%).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "ano": {"type": "integer", "description": "Ano da consulta"},
+                    "cod_ibge": {"type": "integer", "description": "Código IBGE do município"}
+                },
+                "required": ["ano", "cod_ibge"]
+            }
+        }
     }
 ]
 
-# --- Orquestrador ---
+# --- Orquestrador (Chamada ao LLM) ---
 def chamar_llm(mensagens: list) -> dict:
-    """
-    Conecta ao Groq e gerencia o tool calling nativo da API OpenAI-compatible.
-    Retorna um dicionário com 'tool' e 'args' ou 'answer'.
-    """
+    """Conecta ao Groq e gerencia o tool calling."""
     client = Groq(api_key=API_KEY)
     
-    # Prompt de sistema que define o comportamento do agente
     system_prompt = {
         "role": "system",
         "content": """Você é um analista fiscal especialista no SICONFI. 
         Use as ferramentas fornecidas para obter dados. 
         
-        REGRA IMPORTANTE: 
-        - Se o usuário pedir um valor total de despesa com pessoal, NÃO tente somar os valores mensais. 
-        - Use a ferramenta 'consultar_rgf' e, na resposta, procure a linha que contenha 'TOTAL (ÚLTIMOS 12 MESES)' ou 'DTP'.
-        - Se o usuário pedir outros totais, use a ferramenta para buscar os dados e retorne o valor da linha de totalização correspondente.
+        REGRAS DE OURO:
+        1. NUNCA tente fazer cálculos matemáticos (somas, médias, percentuais) por conta própria. Use as ferramentas de cálculo fornecidas.
+        2. Para perguntas sobre dívida ou CAPAG, use 'calcular_indicador_endividamento'.
+        3. Para perguntas sobre despesa com pessoal ou limite da LRF, use 'calcular_limite_pessoal'.
+        4. Para ver tabelas ou dados brutos, use 'consultar_rgf_bruto'.
         
         Se você já tem a resposta final, responda em texto simples."""
     }
@@ -102,12 +225,11 @@ def chamar_llm(mensagens: list) -> dict:
     mensagens_completas = [system_prompt] + mensagens
     
     try:
-        # Chamada à API do Groq com suporte a ferramentas
         response = client.chat.completions.create(
-            model="openai/gpt-oss-120b",  # Modelo robusto da Groq (ou llama3-8b-8192)
+            model="openai/gpt-oss-120b", # Modelo atualizado da Groq
             messages=mensagens_completas,
             tools=TOOLS_SCHEMA,
-            tool_choice="auto", # O modelo decide quando chamar a ferramenta
+            tool_choice="auto",
             max_tokens=1024,
             temperature=0.1
         )
@@ -119,10 +241,10 @@ def chamar_llm(mensagens: list) -> dict:
             tool_call = message.tool_calls[0]
             return {
                 "tool": tool_call.function.name,
-                "args": json.loads(tool_call.function.arguments)
+                "args": json.loads(tool_call.function.arguments),
+                "tool_call_id": tool_call.id # Guarda o ID para a resposta
             }
         
-        # Se não chamou ferramenta, é a resposta final
         return {"answer": message.content}
         
     except Exception as e:
@@ -130,6 +252,7 @@ def chamar_llm(mensagens: list) -> dict:
         return {"answer": f"Desculpe, ocorreu um erro interno no modelo: {e}"}
 
 def executar_ferramenta(nome: str, args: dict) -> str:
+    """Executa uma ferramenta se ela estiver na allow-list."""
     if nome not in TOOLS:
         return f"Erro: Ferramenta '{nome}' não permitida."
     try:
@@ -137,17 +260,19 @@ def executar_ferramenta(nome: str, args: dict) -> str:
     except Exception as e:
         return f"Erro ao executar a ferramenta: {e}"
 
-# --- Loop Principal ---
+# --- Loop Principal do Agente ---
 def agente(objetivo: str, max_passos: int = 5):
+    """Loop que gerencia a interação entre o LLM e as ferramentas."""
     logging.info(f"Novo objetivo: {objetivo}")
+    
     memoria = carregar_memoria()
     contexto_inicial = f"Fatos conhecidos: {json.dumps(memoria)}" if memoria else "Nenhum fato conhecido."
+    
     historico = [{"role": "user", "content": f"{contexto_inicial}\nObjetivo: {objetivo}"}]
     
     for passo in range(max_passos):
-        print(f"\n--- Passo {passo + 1} ---")
+        logging.info(f"Passo {passo + 1}")
         resposta_llm = chamar_llm(historico)
-        print(f"LLM decidiu: {resposta_llm}")
         
         if "answer" in resposta_llm:
             return resposta_llm["answer"]
@@ -155,24 +280,25 @@ def agente(objetivo: str, max_passos: int = 5):
         if "tool" in resposta_llm and "args" in resposta_llm:
             nome_ferramenta = resposta_llm["tool"]
             args = resposta_llm["args"]
+            tool_call_id = resposta_llm["tool_call_id"]
             
             resultado = executar_ferramenta(nome_ferramenta, args)
-            print(f"Resultado da ferramenta: {resultado[:200]}...")
+            logging.info(f"Resultado da ferramenta {nome_ferramenta}: {resultado[:100]}...")
             
-            # Adiciona a chamada da ferramenta e o resultado ao histórico
-            # A API do Groq exige que a mensagem do assistente com tool_calls seja incluída
+            # Adiciona a chamada da ferramenta ao histórico (formato OpenAI)
             historico.append({
                 "role": "assistant",
                 "content": None,
                 "tool_calls": [{
-                    "id": "call_1", # ID fictício para simplificar o loop manual
+                    "id": tool_call_id,
                     "type": "function",
                     "function": {"name": nome_ferramenta, "arguments": json.dumps(args)}
                 }]
             })
+            # Adiciona o resultado da ferramenta
             historico.append({
                 "role": "tool",
-                "tool_call_id": "call_1",
+                "tool_call_id": tool_call_id,
                 "content": resultado
             })
         else:
@@ -180,13 +306,12 @@ def agente(objetivo: str, max_passos: int = 5):
     
     return "Limite de passos atingido sem conclusão."
 
-# --- Execução ---
+
 # --- Interface do Usuário (Streamlit) ---
-
 st.title("🤖 Agente Fiscal SICONFI")
-st.caption("Pergunte sobre dívida, pessoal, receitas ou qualquer indicador do SICONFI.")
+st.caption("Pergunte sobre dívida, pessoal, receitas ou qualquer indicador do SICONFI. Ex: 'Qual a dívida de Três Corações (3169307) em 2024?'")
 
-# Inicializa o histórico de mensagens no session_state (persiste entre reruns)
+# Inicializa o histórico de mensagens no session_state
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
@@ -195,7 +320,7 @@ for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# Campo de entrada do chat (substitui o input())
+# Campo de entrada do chat
 if prompt := st.chat_input("Qual sua pergunta sobre o município?"):
     # Adiciona e exibe a mensagem do usuário
     st.session_state.messages.append({"role": "user", "content": prompt})
@@ -204,8 +329,8 @@ if prompt := st.chat_input("Qual sua pergunta sobre o município?"):
 
     # Chama o agente e exibe a resposta
     with st.chat_message("assistant"):
-        with st.spinner("Analisando..."):
-            resposta = agente(prompt)  # Chama a função que você já criou
+        with st.spinner("Analisando os dados do SICONFI..."):
+            resposta = agente(prompt)
         st.markdown(resposta)
     
     # Salva a resposta no histórico
