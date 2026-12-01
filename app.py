@@ -165,11 +165,32 @@ def agente(objetivo: str, max_passos: int = 5):
     return "Limite de passos atingido sem conclusão."
 
 # --- Execução ---
-if __name__ == "__main__":
-    print("Agente Fiscal SICONFI (Groq) iniciado. Digite 'sair' para encerrar.")
-    while True:
-        pergunta = input("\nVocê: ")
-        if pergunta.lower() == 'sair':
-            break
-        resposta = agente(pergunta)
-        print(f"\nAgente: {resposta}")
+# --- Interface do Usuário (Streamlit) ---
+
+st.title("🤖 Agente Fiscal SICONFI")
+st.caption("Pergunte sobre dívida, pessoal, receitas ou qualquer indicador do SICONFI.")
+
+# Inicializa o histórico de mensagens no session_state (persiste entre reruns)
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+# Exibe o histórico de mensagens anteriores
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+# Campo de entrada do chat (substitui o input())
+if prompt := st.chat_input("Qual sua pergunta sobre o município?"):
+    # Adiciona e exibe a mensagem do usuário
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    # Chama o agente e exibe a resposta
+    with st.chat_message("assistant"):
+        with st.spinner("Analisando..."):
+            resposta = agente(prompt)  # Chama a função que você já criou
+        st.markdown(resposta)
+    
+    # Salva a resposta no histórico
+    st.session_state.messages.append({"role": "assistant", "content": resposta})
