@@ -32,11 +32,19 @@ def salvar_memoria(memoria):
 # --- Ferramentas (Tools) ---
 def consultar_rgf(ano: int, cod_ibge: int) -> str:
     """Busca dados do Relatório de Gestão Fiscal (RGF) no SICONFI."""
-    logging.info(f"Tool: consultar_rgf(ano={ano}, cod_ibge={cod_ibge})")
     try:
         from siconfipy import get_fiscal
         dados = get_fiscal(year=[ano], period=[3], cod=cod_ibge)
-        # Retorna um resumo para o LLM não ser sobrecarregado com um DataFrame gigante
+        
+        # --- FILTRO CORRETIVO AQUI ---
+        # Tenta filtrar apenas a linha de totalização de 12 meses
+        # (O nome exato da coluna pode variar; use o diagnóstico para confirmar)
+        if 'coluna' in dados.columns:
+            dados_totais = dados[dados['coluna'].str.contains('ÚLTIMOS 12 MESES|TOTAL', case=False, na=False)]
+            if not dados_totais.empty:
+                dados = dados_totais
+        # -----------------------------
+
         resumo = dados[['conta', 'valor']].head(10).to_string()
         return f"Dados do RGF para {cod_ibge} em {ano}:\n{resumo}"
     except Exception as e:
