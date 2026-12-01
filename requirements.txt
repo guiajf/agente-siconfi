@@ -1,0 +1,7 @@
+streamlit
+groq
+pandas
+matplotlib
+seaborn
+siconfipy
+requests
