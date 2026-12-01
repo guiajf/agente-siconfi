@@ -18,9 +18,9 @@ logging.basicConfig(
 
 # Recupera a chave da API dos Secrets do Streamlit
 try:
-    API_KEY = st.secrets["GROQ_API_KEY"]
+    API_KEY = st.secrets["GROQ_SICONFI_API_KEY"]
 except Exception:
-    API_KEY = os.environ.get("GROQ_API_KEY", "")
+    API_KEY = os.environ.get("GROQ_SICONFI_API_KEY", "")
 
 # --- Memória (Longo Prazo) ---
 MEMORY_FILE = Path("memory.json")
