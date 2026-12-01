@@ -82,6 +82,12 @@ def chamar_llm(mensagens: list) -> dict:
         "role": "system",
         "content": """Você é um analista fiscal especialista no SICONFI. 
         Use as ferramentas fornecidas para obter dados. 
+        
+        REGRA IMPORTANTE: 
+        - Se o usuário pedir um valor total de despesa com pessoal, NÃO tente somar os valores mensais. 
+        - Use a ferramenta 'consultar_rgf' e, na resposta, procure a linha que contenha 'TOTAL (ÚLTIMOS 12 MESES)' ou 'DTP'.
+        - Se o usuário pedir outros totais, use a ferramenta para buscar os dados e retorne o valor da linha de totalização correspondente.
+        
         Se você já tem a resposta final, responda em texto simples."""
     }
     
