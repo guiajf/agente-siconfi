@@ -78,15 +78,10 @@ def obter_dados_siconfi(ano: int, cod_ibge: int):
 
 # --- Extração robusta de DC e RCL ---
 def extrair_dc_rcl(rgf):
-    """Retorna (DC_bruta, RCL) ou (None, None) se não encontrados.
-    Rótulos reais confirmados:
-      DC  → 'DÍVIDA CONSOLIDADA - DC (I)'
-      RCL → 'Receita Corrente Líquida' (Anexo 06)
-    """
+    """Retorna (DC_bruta, RCL) ou (None, None) se não encontrados."""
     if rgf is None:
         return None, None
 
-    # DC bruta
     dc = rgf[
         (rgf['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)) &
         (rgf['conta'].astype(str).str.fullmatch(
@@ -99,13 +94,11 @@ def extrair_dc_rcl(rgf):
                 r'DÍVIDA CONSOLIDADA(?!\s*LÍQUIDA)', case=False, na=False))
         ]
 
-    # RCL (Anexo 06)
     rcl = rgf[
         (rgf['anexo'].astype(str).str.contains('Anexo 06', case=False, na=False)) &
         (rgf['conta'].astype(str).str.fullmatch(
             r'Receita Corrente Líquida', case=False, na=False))
     ]
-    # Fallback: Anexo 02
     if rcl.empty:
         rcl = rgf[
             (rgf['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)) &
@@ -159,13 +152,13 @@ def consultar_rgf_bruto(ano: int, cod_ibge: int) -> str:
         return (f"Erro: dados não disponíveis para {cod_ibge} em {ano}. "
                 f"O último ano fiscal fechado é {ultimo_ano_fechado()}.")
 
-    # Filtrar contas-chave de pessoal (rótulos específicos)
     contas_pessoal = [
         r'Despesa Total com Pessoal\s*-\s*DTP',
         r'DESPESA BRUTA COM PESSOAL',
         r'DESPESA LÍQUIDA COM PESSOAL',
         r'(-\)\s*Contribuições Previdenciárias',
         r'(-\)\s*Demais Contribuições',
+        r'Receita Corrente Líquida',
     ]
     padrao = '|'.join(contas_pessoal)
     dados = rgf[rgf['conta'].astype(str).str.contains(padrao, case=False, na=False)]
@@ -173,13 +166,21 @@ def consultar_rgf_bruto(ano: int, cod_ibge: int) -> str:
     if dados.empty:
         return f"Não foram encontrados dados de pessoal para {cod_ibge} em {ano}."
 
-    # Remover duplicatas: manter o maior valor por conta
     dados_limpos = (
         dados.sort_values('valor', ascending=False)
         .drop_duplicates(subset=['conta'], keep='first')
     )
-    resumo = dados_limpos[['conta', 'valor']].head(10).to_string(index=False)
-    return f"Dados de pessoal do RGF para {cod_ibge} em {ano}:\n{resumo}"
+
+    total = len(dados_limpos)
+    exibir = dados_limpos[['conta', 'valor']].head(20)
+    resumo = exibir.to_string(index=False)
+
+    aviso = ""
+    if total > 20:
+        aviso = (f"\n\n(Exibindo 20 de {total} contas. "
+                 f"Se precisar de contas específicas, pergunte por nome.)")
+
+    return (f"Dados de pessoal do RGF para {cod_ibge} em {ano}:\n{resumo}{aviso}")
 
 def calcular_indicador_endividamento(ano: int, cod_ibge: int) -> str:
     logging.info(f"Tool: calcular_indicador_endividamento(ano={ano}, cod_ibge={cod_ibge})")
@@ -352,6 +353,8 @@ REGRAS DE OURO:
 6. Se o usuário não informar o código IBGE, use o do contexto acima.
 7. Se o ano solicitado for maior que {ultimo_ano_fechado()}, informe que
    o ano ainda não está fiscalmente fechado e sugira o último disponível.
+8. NÃO repita a mesma ferramenta com os mesmos argumentos. Se a resposta
+   anterior não foi suficiente, peça ao usuário para refinar a pergunta.
 
 Se você já tem a resposta final, responda em texto simples e cite a fonte
 (RGF Anexo 02, Anexo 06, etc.)."""
@@ -387,23 +390,33 @@ def executar_ferramenta(nome: str, args: dict) -> str:
         logging.error(f"Erro ao executar {nome}: {e}")
         return f"Erro ao executar: {e}"
 
-# --- Loop Principal do Agente (com detecção de loop) ---
-def agente(objetivo: str, max_passos: int = 5):
-    historico = [{"role": "user", "content": objetivo}]
-    chamadas_realizadas = set()
+# --- Loop Principal do Agente (com detecção de loop tolerante) ---
+def agente(objetivo: str, historico_anterior: list = None, max_passos: int = 6):
+    historico = (historico_anterior or []) + [{"role": "user", "content": objetivo}]
+    contagem_chamadas = {}
+    LIMITE_REPETICAO = 2
 
-    for _ in range(max_passos):
+    for passo in range(max_passos):
         resposta_llm = chamar_llm(historico)
 
         if "answer" in resposta_llm:
             return resposta_llm["answer"]
 
         if "tool" in resposta_llm:
-            chave = (resposta_llm["tool"], json.dumps(resposta_llm["args"], sort_keys=True))
-            if chave in chamadas_realizadas:
-                return ("Detectado loop: a mesma ferramenta foi chamada com os mesmos "
-                        "argumentos. Reformule a pergunta.")
-            chamadas_realizadas.add(chave)
+            chave = (resposta_llm["tool"],
+                     json.dumps(resposta_llm["args"], sort_keys=True))
+            contagem_chamadas[chave] = contagem_chamadas.get(chave, 0) + 1
+
+            if contagem_chamadas[chave] > LIMITE_REPETICAO:
+                return (
+                    f"⚠️ Detectei que a ferramenta '{resposta_llm['tool']}' foi "
+                    f"chamada repetidamente com os mesmos argumentos "
+                    f"({resposta_llm['args']}). Isso pode indicar que:\n"
+                    f"1. O dado que você quer não está disponível para esse ano/ente.\n"
+                    f"2. A consulta precisa ser mais específica "
+                    f"(ex.: 'mostre apenas a DTP').\n\n"
+                    f"Tente reformular a pergunta ou verificar se o ano está correto."
+                )
 
             resultado = executar_ferramenta(resposta_llm["tool"], resposta_llm["args"])
             historico.append({
@@ -448,11 +461,9 @@ with st.sidebar:
                         memoria['ultimo_municipio'] = cod_ibge
                         memoria['ultimo_nome'] = municipio_nome
                         salvar_memoria(memoria)
-                        # Limpa o histórico ao trocar de município
                         st.session_state.messages = []
                         st.rerun()
 
-    # Botão para limpar conversa
     if st.button("🗑️ Limpar conversa"):
         st.session_state.messages = []
         st.rerun()
@@ -476,7 +487,12 @@ if prompt := st.chat_input("Qual sua pergunta sobre o município?"):
 
         with st.chat_message("assistant"):
             with st.spinner("Analisando os dados do SICONFI..."):
-                resposta = agente(prompt)
+                # Inclui as últimas 4 mensagens do histórico para contexto
+                historico_anterior = (
+                    st.session_state.messages[-4:-1]
+                    if len(st.session_state.messages) > 1 else []
+                )
+                resposta = agente(prompt, historico_anterior=historico_anterior)
             st.markdown(resposta)
 
         st.session_state.messages.append({"role": "assistant", "content": resposta})
