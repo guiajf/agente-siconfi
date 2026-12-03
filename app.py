@@ -615,17 +615,156 @@ def gerar_resumo_fiscal(ano_inicial: int, ano_final: int, cod_ibge: int) -> str:
 
     return "Resumo Fiscal:\n" + "\n".join(linhas)
 
+# ============================================================
+# 9. Precatórios (RGF Anexo 02)
+# ============================================================
+def consultar_precatorios(ano: int, cod_ibge: int) -> str:
+    """Consulta o estoque de precatórios no RGF Anexo 02."""
+    logging.info(f"Tool: consultar_precatorios(ano={ano}, cod_ibge={cod_ibge})")
+    memoria = carregar_memoria()
+    memoria['ultimo_municipio'] = cod_ibge
+    salvar_memoria(memoria)
+
+    rgf = obter_dados_siconfi(ano, cod_ibge)
+    if rgf is None:
+        return (f"Erro: dados não disponíveis para {cod_ibge} em {ano}. "
+                f"O último ano fiscal fechado é {ultimo_ano_fechado()}.")
+
+    base02 = rgf[rgf['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)]
+    prec = base02[base02['conta'].astype(str).str.contains('Precatór', case=False, na=False)]
+
+    if prec.empty:
+        return (f"Não foram encontrados dados de precatórios para {cod_ibge} "
+                f"em {ano} no RGF Anexo 02.")
+
+    prec_limpo = (
+        prec.sort_values('valor', ascending=False)
+        .drop_duplicates(subset=['conta'], keep='first')
+    )
+    prec_limpo = prec_limpo.assign(valor_abs=prec_limpo['valor'].abs())
+
+    total = prec_limpo['valor_abs'].sum()
+    linhas = "\n".join(
+        f"  - {row['conta']}: R$ {row['valor_abs']:,.2f}"
+        for _, row in prec_limpo.iterrows()
+    )
+    return (
+        f"Precatórios — RGF Anexo 02 ({cod_ibge}, {ano}):\n"
+        f"{linhas}\n"
+        f"  TOTAL: R$ {total:,.2f}\n\n"
+        f"Nota: precatórios são passivo e compõem a Dívida Consolidada "
+        f"(Manual de Análise Fiscal 2026, seção 2.2.6.2)."
+    )
+
+
+# ============================================================
+# 10. Restos a Pagar (RGF Anexo 02)
+# ============================================================
+def consultar_restos_a_pagar(ano: int, cod_ibge: int) -> str:
+    """Consulta o estoque de Restos a Pagar no RGF Anexo 02."""
+    logging.info(f"Tool: consultar_restos_a_pagar(ano={ano}, cod_ibge={cod_ibge})")
+    memoria = carregar_memoria()
+    memoria['ultimo_municipio'] = cod_ibge
+    salvar_memoria(memoria)
+
+    rgf = obter_dados_siconfi(ano, cod_ibge)
+    if rgf is None:
+        return (f"Erro: dados não disponíveis para {cod_ibge} em {ano}. "
+                f"O último ano fiscal fechado é {ultimo_ano_fechado()}.")
+
+    base02 = rgf[rgf['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)]
+    rap = base02[base02['conta'].astype(str).str.contains('Restos a Pagar', case=False, na=False)]
+
+    if rap.empty:
+        return (f"Não foram encontrados dados de Restos a Pagar para {cod_ibge} "
+                f"em {ano} no RGF Anexo 02.")
+
+    rap_limpo = (
+        rap.sort_values('valor', ascending=False)
+        .drop_duplicates(subset=['conta'], keep='first')
+    )
+    rap_limpo = rap_limpo.assign(valor_abs=rap_limpo['valor'].abs())
+
+    total = rap_limpo['valor_abs'].sum()
+    linhas = "\n".join(
+        f"  - {row['conta']}: R$ {row['valor_abs']:,.2f}"
+        for _, row in rap_limpo.iterrows()
+    )
+    return (
+        f"Restos a Pagar — RGF Anexo 02 ({cod_ibge}, {ano}):\n"
+        f"{linhas}\n"
+        f"  TOTAL: R$ {total:,.2f}\n\n"
+        f"Nota: RAP processados são dedução da Dívida Consolidada Líquida "
+        f"(Manual de Análise Fiscal 2026, seção 2.2.6.2)."
+    )
+
+
+# ============================================================
+# 11. Dívida Detalhada (RGF Anexo 02)
+# ============================================================
+def consultar_divida_detalhada(ano: int, cod_ibge: int) -> str:
+    """Consulta DC, DCL e deduções no RGF Anexo 02."""
+    logging.info(f"Tool: consultar_divida_detalhada(ano={ano}, cod_ibge={cod_ibge})")
+    memoria = carregar_memoria()
+    memoria['ultimo_municipio'] = cod_ibge
+    salvar_memoria(memoria)
+
+    rgf = obter_dados_siconfi(ano, cod_ibge)
+    if rgf is None:
+        return (f"Erro: dados não disponíveis para {cod_ibge} em {ano}. "
+                f"O último ano fiscal fechado é {ultimo_ano_fechado()}.")
+
+    base02 = rgf[rgf['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)]
+    contas_divida = [
+        r'DÍVIDA CONSOLIDADA\s*-\s*DC\s*\(I\)',
+        r'DÍVIDA CONSOLIDADA LÍQUIDA\s*\(DCL\)',
+        r'Dívida Mobiliária',
+        r'Dívida Contratual',
+        r'Parcelamento e Renegociação de Dívidas',
+        r'Precatór',
+        r'Outras Dívidas',
+        r'Disponibilidade de Caixa',
+        r'Havere[s]? Financeiro',
+        r'Restos a Pagar Processados',
+    ]
+    padrao = '|'.join(contas_divida)
+    div = base02[base02['conta'].astype(str).str.contains(padrao, case=False, na=False)]
+
+    if div.empty:
+        return (f"Não foram encontrados dados de dívida para {cod_ibge} "
+                f"em {ano} no RGF Anexo 02.")
+
+    div_limpo = (
+        div.sort_values('valor', ascending=False)
+        .drop_duplicates(subset=['conta'], keep='first')
+    )
+    div_limpo = div_limpo.assign(valor_abs=div_limpo['valor'].abs())
+
+    linhas = "\n".join(
+        f"  - {row['conta']}: R$ {row['valor_abs']:,.2f}"
+        for _, row in div_limpo.iterrows()
+    )
+    return (
+        f"Dívida detalhada — RGF Anexo 02 ({cod_ibge}, {ano}):\n"
+        f"{linhas}\n\n"
+        f"Nota: DC e DCL são conceitos distintos; DCL = DC − Disponibilidade "
+        f"de Caixa − RAP Processados (Manual de Análise Fiscal 2026, seção 2.2.6.2)."
+    )
+
 
 
 # --- Registro das Ferramentas ---
 TOOLS = {
+    # Ferramentas originais
     "consultar_rgf_bruto": {"func": consultar_rgf_bruto},
     "calcular_indicador_endividamento": {"func": calcular_indicador_endividamento},
     "calcular_limite_pessoal": {"func": calcular_limite_pessoal},
-    "comparar_indicador": {"func": comparar_indicador}
-}
-
-TOOLS.update({
+    "comparar_indicador": {"func": comparar_indicador},
+    # Ferramentas de dívida (RGF Anexo 02)
+    "consultar_precatorios": {"func": consultar_precatorios},
+    "consultar_restos_a_pagar": {"func": consultar_restos_a_pagar},
+    "consultar_divida_detalhada": {"func": consultar_divida_detalhada},
+    # Ferramentas de escopo ampliado
     "consultar_balanco_patrimonial": {"func": consultar_balanco_patrimonial},
     "consultar_receitas_despesas": {"func": consultar_receitas_despesas},
     "consultar_liquidez": {"func": consultar_liquidez},
@@ -634,10 +773,11 @@ TOOLS.update({
     "consultar_investimentos": {"func": consultar_investimentos},
     "calcular_resultado_primario": {"func": calcular_resultado_primario},
     "gerar_resumo_fiscal": {"func": gerar_resumo_fiscal},
-})
+}
 
 # --- Schema das Ferramentas para o LLM ---
 TOOLS_SCHEMA = [
+    # Ferramentas originais
     {"type": "function", "function": {
         "name": "consultar_rgf_bruto",
         "description": "Consulta dados brutos de pessoal do RGF para um ano e município.",
@@ -664,10 +804,29 @@ TOOLS_SCHEMA = [
                 "indicador": {"type": "string", "enum": ["endividamento", "pessoal"]},
                 "ano1": {"type": "integer"}, "ano2": {"type": "integer"},
                 "cod_ibge": {"type": "integer"}},
-            "required": ["indicador", "ano1", "ano2", "cod_ibge"]}}}
-]
-
-TOOLS_SCHEMA += [
+            "required": ["indicador", "ano1", "ano2", "cod_ibge"]}}},
+    # Ferramentas de dívida (RGF Anexo 02)
+    {"type": "function", "function": {
+        "name": "consultar_precatorios",
+        "description": ("Consulta o estoque de precatórios no RGF Anexo 02, "
+                        "detalhado por categoria (anteriores/posteriores a 05/05/2000)."),
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "consultar_restos_a_pagar",
+        "description": "Consulta o estoque de Restos a Pagar no RGF Anexo 02.",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "consultar_divida_detalhada",
+        "description": ("Consulta DC, DCL e deduções (disponibilidade de caixa, "
+                        "haveres, RAP processados) no RGF Anexo 02."),
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    # Ferramentas de escopo ampliado
     {"type": "function", "function": {
         "name": "consultar_balanco_patrimonial",
         "description": "Consulta Ativo, Passivo e PL no DCA (Anexo I-AB).",
@@ -719,7 +878,6 @@ TOOLS_SCHEMA += [
                            "cod_ibge": {"type": "integer"}},
             "required": ["ano_inicial", "ano_final", "cod_ibge"]}}},
 ]
-
 
 # --- Orquestrador (Chamada ao LLM) ---
 def chamar_llm(mensagens: list) -> dict:
