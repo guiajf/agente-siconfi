@@ -1049,6 +1049,25 @@ with st.sidebar:
         st.session_state.messages = []
         st.rerun()
 
+    # --- Disclaimer na Barra Lateral ---
+    st.markdown("---")
+    st.markdown(
+        """
+        <div style="margin-top: 16px; font-size: 11px; color: #d39e00; font-weight: 500; margin-bottom: 4px;">
+            ⚠️ <strong>Aviso Legal:</strong>
+        </div>
+        <div style="font-size: 11px; color: #6c757d; line-height: 1.4;">
+            Ferramenta de análise exploratória com fins educacionais e de pesquisa. 
+            Não substitui auditoria contábil oficial, parecer técnico ou a consulta aos relatórios fiscais originais do ente.
+        </div>
+        <div style="font-size: 11px; color: #6c757d; margin-top: 8px; text-align: center;">
+            Desenvolvido por <a href="https://ferreiraguilher.me" target="_blank" style="color: #007bff; text-decoration: none; font-weight: bold;">Guilherme Ferreira</a> | 
+            <a href="https://github.com/guiajf" target="_blank" style="color: #007bff; text-decoration: none; font-weight: bold;">GitHub</a>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
 # --- Chat ---
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -1100,13 +1119,6 @@ st.markdown("""
     background-color: rgba(14, 17, 23, 0.95);
     border-top: 1px solid #262730;
 }
-.footer .disclaimer {
-    font-size: 11px;
-    color: #d39e00; /* Cor de aviso (amarelo/dourado) visível em claro e escuro */
-    margin-bottom: 4px;
-    display: block;
-    font-weight: 500;
-}
 .footer a {
     color: #007bff;
     text-decoration: none;
@@ -1117,10 +1129,6 @@ st.markdown("""
 }
 </style>
 <div class="footer">
-    <span class="disclaimer">
-        ⚠️ <strong>Aviso Legal:</strong> Ferramenta de análise exploratória com fins educacionais e de pesquisa. 
-        Não substitui auditoria contábil oficial, parecer técnico ou a consulta aos relatórios fiscais originais do ente.
-    </span>
     <span>
         Desenvolvido por <a href="https://ferreiraguilher.me" target="_blank">Guilherme Ferreira</a> | 
         <a href="https://github.com/guiajf" target="_blank">GitHub</a>
