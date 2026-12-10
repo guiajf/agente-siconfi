@@ -972,7 +972,7 @@ def executar_ferramenta(nome: str, args: dict) -> str:
         return f"Erro ao executar: {e}"
 
 # --- Loop Principal do Agente (com detecção de loop tolerante) ---
-def agente(objetivo: str, historico_anterior: list = None, max_passos: int = 6):
+def agente(objetivo: str, historico_anterior: list = None, max_passos: int = 20):
     historico = (historico_anterior or []) + [{"role": "user", "content": objetivo}]
     contagem_chamadas = {}
     LIMITE_REPETICAO = 2
