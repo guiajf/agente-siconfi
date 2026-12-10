@@ -1078,17 +1078,52 @@ if prompt := st.chat_input("Qual sua pergunta sobre o município?"):
 
         st.session_state.messages.append({"role": "assistant", "content": resposta})
 
-# --- Rodapé ---
+# --- Rodapé com Disclaimer ---
 st.markdown("""
 <style>
-.footer { position: fixed; left: 0; bottom: 0; width: 100%;
-          background-color: transparent; color: #6c757d; text-align: center;
-          padding: 10px; font-size: 14px; z-index: 100; }
-.footer a { color: #007bff; text-decoration: none; font-weight: bold; }
-.footer a:hover { text-decoration: underline; }
+.footer {
+    position: fixed;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    background-color: rgba(255, 255, 255, 0.95); /* Fundo leve para garantir legibilidade sobre o conteúdo */
+    color: #6c757d;
+    text-align: center;
+    padding: 8px 10px;
+    font-size: 13px;
+    z-index: 100;
+    border-top: 1px solid #e9ecef;
+    line-height: 1.4;
+}
+/* Ajuste para modo escuro do Streamlit */
+[data-theme="dark"] .footer {
+    background-color: rgba(14, 17, 23, 0.95);
+    border-top: 1px solid #262730;
+}
+.footer .disclaimer {
+    font-size: 11px;
+    color: #d39e00; /* Cor de aviso (amarelo/dourado) visível em claro e escuro */
+    margin-bottom: 4px;
+    display: block;
+    font-weight: 500;
+}
+.footer a {
+    color: #007bff;
+    text-decoration: none;
+    font-weight: bold;
+}
+.footer a:hover {
+    text-decoration: underline;
+}
 </style>
 <div class="footer">
-    Desenvolvido por <a href="https://ferreiraguilher.me" target="_blank">Guilherme Ferreira</a> |
-    <a href="https://github.com/guiajf" target="_blank">GitHub</a>
+    <span class="disclaimer">
+        ⚠️ <strong>Aviso Legal:</strong> Ferramenta de análise exploratória com fins educacionais e de pesquisa. 
+        Não substitui auditoria contábil oficial, parecer técnico ou a consulta aos relatórios fiscais originais do ente.
+    </span>
+    <span>
+        Desenvolvido por <a href="https://ferreiraguilher.me" target="_blank">Guilherme Ferreira</a> | 
+        <a href="https://github.com/guiajf" target="_blank">GitHub</a>
+    </span>
 </div>
 """, unsafe_allow_html=True)
