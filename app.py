@@ -1060,10 +1060,6 @@ with st.sidebar:
             Ferramenta de análise exploratória com fins educacionais e de pesquisa. 
             Não substitui auditoria contábil oficial, parecer técnico ou a consulta aos relatórios fiscais originais do ente.
         </div>
-        <div style="font-size: 11px; color: #6c757d; margin-top: 8px; text-align: center;">
-            Desenvolvido por <a href="https://ferreiraguilher.me" target="_blank" style="color: #007bff; text-decoration: none; font-weight: bold;">Guilherme Ferreira</a> | 
-            <a href="https://github.com/guiajf" target="_blank" style="color: #007bff; text-decoration: none; font-weight: bold;">GitHub</a>
-        </div>
         """,
         unsafe_allow_html=True
     )
