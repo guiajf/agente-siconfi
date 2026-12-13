@@ -182,6 +182,10 @@ def consultar_rgf_bruto(ano: int, cod_ibge: int) -> str:
 
     return (f"Dados de pessoal do RGF para {cod_ibge} em {ano}:\n{resumo}{aviso}")
 
+
+# ============================================================
+# 1. ENDIVIDAMENTO (CAPAG)
+# ============================================================
 def calcular_indicador_endividamento(ano: int, cod_ibge: int) -> str:
     logging.info(f"Tool: calcular_indicador_endividamento(ano={ano}, cod_ibge={cod_ibge})")
     memoria = carregar_memoria()
@@ -751,6 +755,191 @@ def consultar_divida_detalhada(ano: int, cod_ibge: int) -> str:
         f"de Caixa − RAP Processados (Manual de Análise Fiscal 2026, seção 2.2.6.2)."
     )
 
+# ============================================================
+# 15. Relatório Completo (14 indicadores)
+# ============================================================
+def gerar_relatorio_completo(ano_inicial: int, ano_final: int, cod_ibge: int) -> str:
+    """Gera um relatório completo com os 14 indicadores fiscais do README."""
+    logging.info(f"Tool: gerar_relatorio_completo({ano_inicial}-{ano_final}, {cod_ibge})")
+    memoria = carregar_memoria()
+    memoria['ultimo_municipio'] = cod_ibge
+    salvar_memoria(memoria)
+
+    anos = list(range(ano_inicial, ano_final + 1))
+    try:
+        from siconfipy import get_fiscal, get_budget, get_annual_acc
+        rgf = get_fiscal(year=anos, period=[3], cod=cod_ibge)
+        rreo = get_budget(year=anos, period=[6], cod=cod_ibge)
+        dca = get_annual_acc(year=anos, cod=cod_ibge)
+    except Exception as e:
+        return f"Erro na extração: {e}"
+
+    # ---------- 1. Balanço Patrimonial ----------
+    contas_bal = {
+        'Ativo Total': 'P1.0.0.0.0.00.00',
+        'Ativo Circulante': 'P1.1.0.0.0.00.00',
+        'Passivo Circulante': 'P2.1.0.0.0.00.00',
+        'Patrimônio Líquido': 'P2.3.0.0.0.00.00',
+    }
+    balanco = {}
+    for nome, cod in contas_bal.items():
+        v = dca[dca['cod_conta'] == cod]['valor'].max()
+        balanco[nome] = v
+
+    # ---------- 2. Receitas vs Despesas ----------
+    rec = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains('Até o Bimestre', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.fullmatch(
+            r'RECEITAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(I\)', case=False, na=False))
+    ]['valor'].max()
+    desp = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains('DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.fullmatch(
+            r'DESPESAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(VIII\)', case=False, na=False))
+    ]['valor'].max()
+
+    # ---------- 3-4. DC e DCL ----------
+    v_dc, v_rcl = extrair_dc_rcl(rgf)
+    base02 = rgf[rgf['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)]
+    dcl_sel = base02[base02['conta'].astype(str).str.contains(
+        r'DÍVIDA CONSOLIDADA LÍQUIDA', case=False, na=False)]
+    v_dcl = dcl_sel['valor'].max() if not dcl_sel.empty else None
+
+    # ---------- 5. Valores não integrantes da DC ----------
+    passivo_atuarial = base02[base02['conta'].astype(str).str.contains(
+        'Passivo Atuarial', case=False, na=False)]['valor'].max()
+    rp_np = base02[base02['conta'].astype(str).str.contains(
+        'RP Não-Processados', case=False, na=False)]['valor'].max()
+
+    # ---------- 6. Precatórios ----------
+    prec = base02[base02['conta'].astype(str).str.contains('Precatór', case=False, na=False)]
+    v_prec = prec['valor'].abs().sum() if not prec.empty else None
+
+    # ---------- 7. Restos a Pagar ----------
+    rap = base02[base02['conta'].astype(str).str.contains('Restos a Pagar', case=False, na=False)]
+    v_rap = rap['valor'].abs().sum() if not rap.empty else None
+
+    # ---------- 8. DTP / RCL ----------
+    v_dtp, _ = extrair_dtp_rcl(rgf)
+    dtp_rcl = (v_dtp / v_rcl * 100) if v_dtp and v_rcl else None
+
+    # ---------- 9. Liquidez Corrente ----------
+    ac = dca[dca['cod_conta'] == 'P1.1.0.0.0.00.00']['valor'].max()
+    pc = dca[dca['cod_conta'] == 'P2.1.0.0.0.00.00']['valor'].max()
+    lc = (ac / pc) if ac and pc else None
+
+    # ---------- 10. Composição das Receitas ----------
+    cats = {
+        'Tributárias': r'RECEITAS TRIBUTÁRIAS',
+        'Transferências': r'TRANSFERÊNCIAS CORRENTES',
+        'Contribuições': r'CONTRIBUIÇÕES',
+    }
+    comp_rec = {}
+    for nome, padrao in cats.items():
+        v = rreo[
+            (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+            (rreo['coluna'].astype(str).str.contains('Até o Bimestre', case=False, na=False)) &
+            (rreo['conta'].astype(str).str.fullmatch(padrao, case=False, na=False))
+        ]['valor'].max()
+        comp_rec[nome] = v
+
+    # ---------- 11. Despesas por Função ----------
+    funcs = ['Educação', 'Saúde', 'Administração']
+    desp_func = {}
+    for f in funcs:
+        padrao = rf'^\s*(\d+\s*[-\.]?\s*)?{re.escape(f)}\s*$'
+        v = rreo[
+            (rreo['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)) &
+            (rreo['coluna'].astype(str).str.contains('DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+            (rreo['conta'].astype(str).str.match(padrao, case=False, na=False))
+        ]['valor'].max()
+        desp_func[f] = v
+
+    # ---------- 12. Investimentos ----------
+    v_inv = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains('DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.fullmatch('INVESTIMENTOS', case=False, na=False))
+    ]['valor'].max()
+
+    # ---------- 13. Endividamento (DC/RCL e DCL/RCL) ----------
+    dc_rcl = (v_dc / v_rcl * 100) if v_dc and v_rcl else None
+    dcl_rcl = (v_dcl / v_rcl * 100) if v_dcl and v_rcl else None
+
+    # ---------- 14. Resultado Primário ----------
+    desp_fin = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains('DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.contains('JUROS E ENCARGOS DA DÍVIDA|AMORTIZAÇÃO DA DÍVIDA', case=False, na=False))
+    ]['valor'].max() or 0
+    resultado_primario = (rec or 0) - (desp or 0) + desp_fin
+
+    # ---------- Montagem do relatório ----------
+    def fmt(v):
+        return f"R$ {v:,.2f}" if v is not None else "N/D"
+
+    relatorio = f"""
+RELATÓRIO FISCAL COMPLETO — IBGE {cod_ibge} — {ano_inicial}–{ano_final}
+
+1. BALANÇO PATRIMONIAL (DCA)
+   - Ativo Total: {fmt(balanco.get('Ativo Total'))}
+   - Ativo Circulante: {fmt(balanco.get('Ativo Circulante'))}
+   - Passivo Circulante: {fmt(balanco.get('Passivo Circulante'))}
+   - Patrimônio Líquido: {fmt(balanco.get('Patrimônio Líquido'))}
+
+2. RECEITAS VS DESPESAS (RREO Anexo 01)
+   - Receitas arrecadadas: {fmt(rec)}
+   - Despesas empenhadas: {fmt(desp)}
+   - Resultado: {fmt((rec or 0) - (desp or 0))}
+
+3. DÍVIDA CONSOLIDADA BRUTA (RGF Anexo 02)
+   - DC: {fmt(v_dc)}
+
+4. DÍVIDA CONSOLIDADA LÍQUIDA (RGF Anexo 02)
+   - DCL: {fmt(v_dcl)}
+
+5. VALORES NÃO INTEGRANTES DA DC
+   - Passivo Atuarial: {fmt(passivo_atuarial)}
+   - RP Não Processados: {fmt(rp_np)}
+
+6. PRECATÓRIOS (RGF Anexo 02)
+   - Total: {fmt(v_prec)}
+
+7. RESTOS A PAGAR (RGF Anexo 02)
+   - Total: {fmt(v_rap)}
+
+8. DESPESA DE PESSOAL / RCL (RGF Anexo 06)
+   - DTP/RCL: {f'{dtp_rcl:.2f}%' if dtp_rcl else 'N/D'} (Limite LRF: 54%)
+
+9. LIQUIDEZ CORRENTE (DCA)
+   - LC: {f'{lc:.2f}' if lc else 'N/D'} (Solvência: > 1)
+
+10. COMPOSIÇÃO DAS RECEITAS (RREO Anexo 01)
+    - Tributárias: {fmt(comp_rec.get('Tributárias'))}
+    - Transferências: {fmt(comp_rec.get('Transferências'))}
+    - Contribuições: {fmt(comp_rec.get('Contribuições'))}
+
+11. DESPESAS POR FUNÇÃO (RREO Anexo 02)
+    - Educação: {fmt(desp_func.get('Educação'))}
+    - Saúde: {fmt(desp_func.get('Saúde'))}
+    - Administração: {fmt(desp_func.get('Administração'))}
+
+12. INVESTIMENTOS (RREO Anexo 01)
+    - Total: {fmt(v_inv)}
+
+13. ENDIVIDAMENTO (CAPAG)
+    - DC/RCL: {f'{dc_rcl:.2f}%' if dc_rcl else 'N/D'} (Limite: 120%)
+    - DCL/RCL: {f'{dcl_rcl:.2f}%' if dcl_rcl else 'N/D'}
+
+14. RESULTADO PRIMÁRIO (RREO Anexo 01)
+    - Resultado: {fmt(resultado_primario)}
+
+FIM DO RELATÓRIO.
+"""
+    return relatorio
+
 
 
 # --- Registro das Ferramentas ---
@@ -879,6 +1068,22 @@ TOOLS_SCHEMA = [
             "required": ["ano_inicial", "ano_final", "cod_ibge"]}}},
 ]
 
+TOOLS["gerar_relatorio_completo"] = {"func": gerar_relatorio_completo}
+
+TOOLS_SCHEMA.append(
+    {"type": "function", "function": {
+        "name": "gerar_relatorio_completo",
+        "description": ("Gera um relatório completo com os 14 indicadores fiscais "
+                        "(balanço, receitas/despesas, DC, DCL, precatórios, RAP, "
+                        "DTP/RCL, liquidez, composição, funções, investimentos, "
+                        "endividamento, resultado primário) para um intervalo de anos."),
+        "parameters": {"type": "object",
+            "properties": {"ano_inicial": {"type": "integer"},
+                           "ano_final": {"type": "integer"},
+                           "cod_ibge": {"type": "integer"}},
+            "required": ["ano_inicial", "ano_final", "cod_ibge"]}}}
+)
+
 # --- Orquestrador (Chamada ao LLM) ---
 def chamar_llm(mensagens: list) -> dict:
     client = Groq(api_key=API_KEY)
@@ -914,6 +1119,7 @@ ESCOPO DAS FERRAMENTAS (não tente usar fora disso):
 - calcular_resultado_primario: resultado primário acima da linha.
 - gerar_resumo_fiscal: tabela consolidada de indicadores para um intervalo de anos.
 
+
 REGRAS DE OURO:
 1. NUNCA faça cálculos matemáticos por conta própria — use as ferramentas.
 2. Para precatórios, use 'consultar_precatorios' (NÃO use 'consultar_rgf_bruto').
@@ -936,6 +1142,16 @@ REGRAS DE OURO:
     primário ou resumo fiscal."
 12. NÃO repita a mesma ferramenta com os mesmos argumentos. Se a resposta
     anterior não foi suficiente, peça ao usuário para refinar a pergunta.
+15. Para pedidos de "relatório completo", "todos os indicadores" ou
+    "análise geral", use 'gerar_relatorio_completo' (NÃO chame as
+    ferramentas individuais uma a uma — isso estouraria o limite de passos).
+    Após receber o relatório, interprete os resultados: destaque pontos
+    fortes, riscos e recomendações, citando a fonte (RGF, RREO, DCA).
+
+    Na interpretação, estruture a resposta em:
+    1. Pontos fortes (com valores e fontes)
+    2. Riscos (com valores e fontes)
+    3. Recomendações (com base no Manual 2026)
 
 Se você já tem a resposta final, responda em texto simples e cite a fonte
 (RGF Anexo 02, Anexo 06, RREO Anexo 01/02, DCA)."""
@@ -949,7 +1165,7 @@ Se você já tem a resposta final, responda em texto simples e cite a fonte
             messages=mensagens_completas,
             tools=TOOLS_SCHEMA,
             tool_choice="auto",
-            max_tokens=1024,
+            max_tokens=4096,
             temperature=0.1
         )
         message = response.choices[0].message
