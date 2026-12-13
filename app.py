@@ -691,61 +691,185 @@ def calcular_resultado_primario(ano: int, cod_ibge: int) -> str:
     )
 
 # ============================================================
-# 15. Resumo Fiscal (intervalo de anos)
+# 15. Relatório Completo (14 indicadores — série histórica)
 # ============================================================
-def gerar_resumo_fiscal(ano_inicial: int, ano_final: int, cod_ibge: int) -> str:
-    logging.info(f"Tool: gerar_resumo_fiscal({ano_inicial}-{ano_final}, {cod_ibge})")
+def gerar_relatorio_completo(ano_inicial: int, ano_final: int, cod_ibge: int) -> str:
+    """Gera um relatório completo com os 14 indicadores fiscais, ano a ano."""
+    logging.info(f"Tool: gerar_relatorio_completo({ano_inicial}-{ano_final}, {cod_ibge})")
     memoria = carregar_memoria()
     memoria['ultimo_municipio'] = cod_ibge
     salvar_memoria(memoria)
 
     anos = list(range(ano_inicial, ano_final + 1))
-    linhas = ["Ano | Rec (R$) | Desp (R$) | DC (R$) | DCL (R$) | DTP/RCL (%) | LC"]
+    try:
+        from siconfipy import get_fiscal, get_budget, get_annual_acc
+        rgf = get_fiscal(year=anos, period=[3], cod=cod_ibge)
+        rreo = get_budget(year=anos, period=[6], cod=cod_ibge)
+        dca = get_annual_acc(year=anos, cod=cod_ibge)
+    except Exception as e:
+        return f"Erro na extração: {e}"
+
+    # ---------- Função auxiliar para extrair valor de um ano específico ----------
+    def _valor_ano(df, regex_conta, regex_coluna=None):
+        if df is None or df.empty:
+            return None
+        filtro = df['conta'].astype(str).str.contains(regex_conta, case=False, na=False)
+        if regex_coluna:
+            filtro &= df['coluna'].astype(str).str.contains(regex_coluna, case=False, na=False)
+        sel = df[filtro]
+        return sel['valor'].max() if not sel.empty else None
+
+    # ---------- Dicionário para armazenar os resultados por ano ----------
+    resultados = {ano: {} for ano in anos}
+
     for ano in anos:
-        try:
-            from siconfipy import get_fiscal, get_budget, get_annual_acc
-            rgf = get_fiscal(year=[ano], period=[3], cod=cod_ibge)
-            rreo = get_budget(year=[ano], period=[6], cod=cod_ibge)
-            dca = get_annual_acc(year=[ano], cod=cod_ibge)
+        # 1. Balanço Patrimonial (DCA)
+        for cod, nome in {
+            'P1.0.0.0.0.00.00': 'Ativo Total',
+            'P1.1.0.0.0.00.00': 'Ativo Circulante',
+            'P2.1.0.0.0.00.00': 'Passivo Circulante',
+            'P2.3.0.0.0.00.00': 'Patrimônio Líquido',
+        }.items():
+            v = dca[(dca['cod_conta'] == cod) & (dca['exercicio'] == ano)]['valor'].max()
+            resultados[ano][nome] = v
 
-            v_dc, v_rcl = extrair_dc_rcl(rgf)
-            v_dtp, _ = extrair_dtp_rcl(rgf)
-            dtp_rcl = (v_dtp / v_rcl * 100) if v_dtp and v_rcl else None
+        # 2. Receitas vs Despesas (RREO Anexo 01)
+        rec = _valor_ano(rreo[rreo['exercicio'] == ano],
+                         r'RECEITAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(I\)',
+                         'Até o Bimestre')
+        desp = _valor_ano(rreo[rreo['exercicio'] == ano],
+                          r'DESPESAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(VIII\)',
+                          'DESPESAS EMPENHADAS ATÉ O BIMESTRE')
+        resultados[ano]['Receitas'] = rec
+        resultados[ano]['Despesas'] = desp
+        resultados[ano]['Resultado Orçamentário'] = (rec or 0) - (desp or 0)
 
-            ac = dca[dca['cod_conta'] == 'P1.1.0.0.0.00.00']['valor'].max()
-            pc = dca[dca['cod_conta'] == 'P2.1.0.0.0.00.00']['valor'].max()
-            lc = (ac / pc) if ac and pc else None
+        # 3-4. DC e DCL (RGF Anexo 02)
+        v_dc = _valor_ano(rgf[rgf['exercicio'] == ano],
+                          r'DÍVIDA CONSOLIDADA\s*-\s*DC\s*\(I\)', 'Até o 3º')
+        v_dcl = _valor_ano(rgf[rgf['exercicio'] == ano],
+                           r'DÍVIDA CONSOLIDADA LÍQUIDA\s*\(DCL\)', 'Até o 3º')
+        resultados[ano]['DC'] = v_dc
+        resultados[ano]['DCL'] = v_dcl
 
-            rec = rreo[
-                (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
-                (rreo['coluna'].astype(str).str.contains('Até o Bimestre', case=False, na=False)) &
-                (rreo['conta'].astype(str).str.fullmatch(
-                    r'RECEITAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(I\)', case=False, na=False))
-            ]['valor'].max()
+        # 5. Valores não integrantes da DC
+        resultados[ano]['Passivo Atuarial'] = _valor_ano(
+            rgf[rgf['exercicio'] == ano], 'Passivo Atuarial', 'Até o 3º')
+        resultados[ano]['RP Não Processados'] = _valor_ano(
+            rgf[rgf['exercicio'] == ano], 'RP Não-Processados', 'Até o 3º')
 
-            desp = rreo[
-                (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
-                (rreo['coluna'].astype(str).str.contains(
-                    r'DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
-                (rreo['conta'].astype(str).str.fullmatch(
-                    r'DESPESAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(VIII\)', case=False, na=False))
-            ]['valor'].max()
+        # 6. Precatórios
+        prec = rgf[
+            (rgf['exercicio'] == ano) &
+            (rgf['conta'].astype(str).str.contains('Precatór', case=False, na=False))
+        ]
+        resultados[ano]['Precatórios'] = prec['valor'].abs().sum() if not prec.empty else None
 
-            base02 = rgf[rgf['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)]
-            dcl_sel = base02[base02['conta'].astype(str).str.contains(
-                r'DÍVIDA CONSOLIDADA LÍQUIDA', case=False, na=False)]
-            v_dcl = dcl_sel['valor'].max() if not dcl_sel.empty else None
+        # 7. Restos a Pagar
+        rap = rgf[
+            (rgf['exercicio'] == ano) &
+            (rgf['conta'].astype(str).str.contains('Restos a Pagar', case=False, na=False))
+        ]
+        resultados[ano]['RAP'] = rap['valor'].abs().sum() if not rap.empty else None
 
-            linhas.append(
-                f"{ano} | {rec or 0:,.0f} | {desp or 0:,.0f} | "
-                f"{v_dc or 0:,.0f} | {v_dcl or 0:,.0f} | "
-                f"{(dtp_rcl if dtp_rcl is not None else 0):.1f} | "
-                f"{(lc if lc is not None else 0):.2f}"
-            )
-        except Exception as e:
-            linhas.append(f"{ano} | erro: {e}")
+        # 8. DTP / RCL
+        v_dtp = _valor_ano(rgf[rgf['exercicio'] == ano],
+                           r'Despesa Total com Pessoal\s*-\s*DTP', 'VALOR')
+        v_rcl = _valor_ano(rgf[rgf['exercicio'] == ano],
+                           r'Receita Corrente Líquida', 'VALOR')
+        resultados[ano]['DTP'] = v_dtp
+        resultados[ano]['RCL'] = v_rcl
+        resultados[ano]['DTP/RCL'] = (v_dtp / v_rcl * 100) if v_dtp and v_rcl else None
 
-    return "Resumo Fiscal:\n" + "\n".join(linhas)
+        # 9. Liquidez Corrente
+        ac = dca[(dca['cod_conta'] == 'P1.1.0.0.0.00.00') & (dca['exercicio'] == ano)]['valor'].max()
+        pc = dca[(dca['cod_conta'] == 'P2.1.0.0.0.00.00') & (dca['exercicio'] == ano)]['valor'].max()
+        resultados[ano]['Liquidez'] = (ac / pc) if ac and pc else None
+
+        # 10. Composição das Receitas
+        for nome, padrao in {
+            'Tributárias': r'RECEITAS TRIBUTÁRIAS',
+            'Transferências': r'TRANSFERÊNCIAS CORRENTES',
+            'Contribuições': r'CONTRIBUIÇÕES',
+        }.items():
+            v = _valor_ano(rreo[rreo['exercicio'] == ano], padrao, 'Até o Bimestre')
+            resultados[ano][f'Receita {nome}'] = v
+
+        # 11. Despesas por Função
+        for f in ['Educação', 'Saúde', 'Administração']:
+            padrao = rf'^\s*(\d+\s*[-\.]?\s*)?{re.escape(f)}\s*$'
+            sel = rreo[
+                (rreo['exercicio'] == ano) &
+                (rreo['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)) &
+                (rreo['coluna'].astype(str).str.contains('DESPESAS EMPENHADAS', case=False, na=False)) &
+                (rreo['conta'].astype(str).str.match(padrao, case=False, na=False))
+            ]
+            resultados[ano][f'Despesa {f}'] = sel['valor'].max() if not sel.empty else None
+
+        # 12. Investimentos
+        resultados[ano]['Investimentos'] = _valor_ano(
+            rreo[rreo['exercicio'] == ano], 'INVESTIMENTOS', 'DESPESAS EMPENHADAS')
+
+        # 13. Endividamento (DC/RCL e DCL/RCL)
+        resultados[ano]['DC/RCL'] = (v_dc / v_rcl * 100) if v_dc and v_rcl else None
+        resultados[ano]['DCL/RCL'] = (v_dcl / v_rcl * 100) if v_dcl and v_rcl else None
+
+        # 14. Resultado Primário
+        desp_fin = _valor_ano(
+            rreo[rreo['exercicio'] == ano],
+            r'JUROS E ENCARGOS DA DÍVIDA|AMORTIZAÇÃO DA DÍVIDA',
+            'DESPESAS EMPENHADAS')
+        resultados[ano]['Resultado Primário'] = (
+            (rec or 0) - (desp or 0) + (desp_fin or 0)
+        )
+
+    # ---------- Montagem do relatório (tabela ano a ano) ----------
+    def fmt(v, tipo='moeda'):
+        if v is None or (isinstance(v, float) and pd.isna(v)):
+            return "N/D"
+        if tipo == 'pct':
+            return f"{v:.2f}%"
+        if tipo == 'idx':
+            return f"{v:.2f}"
+        return f"R$ {v:,.2f}"
+
+    # Cabeçalho da tabela
+    cabecalho = (
+        f"{'Ano':<6} | {'Receitas':>15} | {'Despesas':>15} | {'Result. Prim.':>15} | "
+        f"{'DC':>12} | {'DCL':>12} | {'DTP/RCL':>8} | {'Liquidez':>8} | "
+        f"{'DC/RCL':>8} | {'DCL/RCL':>8}"
+    )
+    linhas = [f"RELATÓRIO FISCAL COMPLETO — IBGE {cod_ibge} — {ano_inicial}–{ano_final}", "",
+              "1. SÉRIE HISTÓRICA DOS PRINCIPAIS INDICADORES", cabecalho,
+              "-" * len(cabecalho)]
+
+    for ano in anos:
+        r = resultados[ano]
+        linhas.append(
+            f"{ano:<6} | {fmt(r.get('Receitas')):>15} | {fmt(r.get('Despesas')):>15} | "
+            f"{fmt(r.get('Resultado Primário')):>15} | "
+            f"{fmt(r.get('DC')):>12} | {fmt(r.get('DCL')):>12} | "
+            f"{fmt(r.get('DTP/RCL'), 'pct'):>8} | {fmt(r.get('Liquidez'), 'idx'):>8} | "
+            f"{fmt(r.get('DC/RCL'), 'pct'):>8} | {fmt(r.get('DCL/RCL'), 'pct'):>8}"
+        )
+
+    # Detalhamento por ano (opcional, mas útil para o LLM)
+    linhas.append("\n2. DETALHAMENTO POR ANO")
+    for ano in anos:
+        r = resultados[ano]
+        linhas.append(f"\n--- {ano} ---")
+        linhas.append(f"  Balanço: Ativo Total={fmt(r.get('Ativo Total'))}, "
+                      f"PL={fmt(r.get('Patrimônio Líquido'))}")
+        linhas.append(f"  Precatórios: {fmt(r.get('Precatórios'))} | "
+                      f"RAP: {fmt(r.get('RAP'))} | "
+                      f"Passivo Atuarial: {fmt(r.get('Passivo Atuarial'))}")
+        linhas.append(f"  Receitas Tributárias: {fmt(r.get('Receita Tributárias'))} | "
+                      f"Transferências: {fmt(r.get('Receita Transferências'))}")
+        linhas.append(f"  Despesas: Educação={fmt(r.get('Despesa Educação'))}, "
+                      f"Saúde={fmt(r.get('Despesa Saúde'))}, "
+                      f"Investimentos={fmt(r.get('Investimentos'))}")
+
+    return "\n".join(linhas)
 
 # ============================================================
 # 16. Relatório Completo (14 indicadores)
