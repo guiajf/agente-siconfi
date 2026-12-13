@@ -1294,7 +1294,7 @@ with tab_guia:
     - *"Faça um diagnóstico rápido do município em 2024: como está o endividamento, o limite de pessoal e a liquidez?"*
     
     **Pedido de Relatório Completo:**
-    - *"Faça um relatório completo da situação fiscal do município, de 2019 a 2024. Extraia os 14 indicadores e interprete os resultados, destacando pontos fortes, riscos e recomendações."*
+    - *"Faça um relatório completo da situação fiscal do município, de 2019 a 2025. Extraia os 14 indicadores e interprete os resultados, destacando pontos fortes, riscos e recomendações."*
     
     ### ⚠️ Limitações Importantes
     - O agente **só responde** sobre os temas para os quais possui ferramentas (ex.: não responde sobre IDEB, merenda escolar ou dados populacionais).
