@@ -558,16 +558,23 @@ def consultar_composicao_receitas(ano: int, cod_ibge: int) -> str:
         'Alienação de Bens': r'ALIENAÇÃO DE BENS',
         'Transferências de Capital': r'TRANSFERÊNCIAS DE CAPITAL',
     }
+    
+    # Filtro base: Anexo 01, coluna "Até o Bimestre"
     base = rreo[
         (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
         (rreo['coluna'].astype(str).str.contains('Até o Bimestre', case=False, na=False))
     ]
+    
     linhas = []
     for nome, padrao in categorias.items():
-        sel = base[base['conta'].astype(str).str.fullmatch(padrao, case=False, na=False)]
+        # Usar contains em vez de fullmatch para tolerar prefixos/sufixos
+        sel = base[base['conta'].astype(str).str.contains(padrao, case=False, na=False, regex=True)]
         if not sel.empty:
             v = sel['valor'].max()
             linhas.append(f"  - {nome}: R$ {v:,.2f}")
+        else:
+            linhas.append(f"  - {nome}: N/D (não encontrado)")
+            
     if not linhas:
         return f"Composição de receitas não encontrada para {cod_ibge} em {ano}."
     return f"Composição das Receitas (RREO Anexo 01) — {cod_ibge}, {ano}:\n" + "\n".join(linhas)
@@ -815,6 +822,7 @@ def gerar_relatorio_completo(ano_inicial: int, ano_final: int, cod_ibge: int) ->
     lc = (ac / pc) if ac and pc else None
 
     # ---------- 10. Composição das Receitas ----------
+        # ---------- 10. Composição das Receitas ----------
     cats = {
         'Tributárias': r'RECEITAS TRIBUTÁRIAS',
         'Transferências': r'TRANSFERÊNCIAS CORRENTES',
@@ -822,12 +830,15 @@ def gerar_relatorio_completo(ano_inicial: int, ano_final: int, cod_ibge: int) ->
     }
     comp_rec = {}
     for nome, padrao in cats.items():
-        v = rreo[
+        sel = rreo[
             (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
             (rreo['coluna'].astype(str).str.contains('Até o Bimestre', case=False, na=False)) &
-            (rreo['conta'].astype(str).str.fullmatch(padrao, case=False, na=False))
-        ]['valor'].max()
-        comp_rec[nome] = v
+            (rreo['conta'].astype(str).str.contains(padrao, case=False, na=False, regex=True))
+        ]
+        if not sel.empty:
+            comp_rec[nome] = sel['valor'].max()
+        else:
+            comp_rec[nome] = None
 
     # ---------- 11. Despesas por Função ----------
     funcs = ['Educação', 'Saúde', 'Administração']
