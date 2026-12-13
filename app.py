@@ -617,4 +617,712 @@ def consultar_investimentos(ano: int, cod_ibge: int) -> str:
 
     try:
         from siconfipy import get_budget
-        rreo = get_budget(year=[ano], period=[6], cod=cod_
+        rreo = get_budget(year=[ano], period=[6], cod=cod_ibge)
+    except Exception as e:
+        return f"Erro ao acessar RREO: {e}"
+
+    sel = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains(
+            r'DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.fullmatch(
+            r'INVESTIMENTOS', case=False, na=False))
+    ]
+    if sel.empty:
+        return f"Investimentos não encontrados para {cod_ibge} em {ano}."
+    v = sel['valor'].max()
+    return f"Investimentos (grupo 4, RREO Anexo 01) — {cod_ibge}, {ano}: R$ {v:,.2f}"
+
+# ============================================================
+# 14. Resultado Primário (RREO Anexo 01)
+# ============================================================
+def calcular_resultado_primario(ano: int, cod_ibge: int) -> str:
+    logging.info(f"Tool: calcular_resultado_primario(ano={ano}, cod_ibge={cod_ibge})")
+    memoria = carregar_memoria()
+    memoria['ultimo_municipio'] = cod_ibge
+    salvar_memoria(memoria)
+
+    try:
+        from siconfipy import get_budget
+        rreo = get_budget(year=[ano], period=[6], cod=cod_ibge)
+    except Exception as e:
+        return f"Erro ao acessar RREO: {e}"
+
+    rec = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains('Até o Bimestre', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.fullmatch(
+            r'RECEITAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(I\)', case=False, na=False))
+    ]['valor'].max()
+    desp = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains(
+            r'DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.fullmatch(
+            r'DESPESAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(VIII\)', case=False, na=False))
+    ]['valor'].max()
+
+    if rec is None or desp is None:
+        return f"Receitas/Despesas não encontradas para {cod_ibge} em {ano}."
+
+    desp_fin = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains(
+            r'DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.contains(
+            r'JUROS E ENCARGOS DA DÍVIDA|AMORTIZAÇÃO DA DÍVIDA', case=False, na=False))
+    ]['valor'].max() or 0
+
+    resultado = (rec - desp_fin) - (desp - desp_fin)  # simplificação
+    return (
+        f"Resultado Primário (RREO Anexo 01) — {cod_ibge}, {ano}:\n"
+        f"  - Receitas: R$ {rec:,.2f}\n"
+        f"  - Despesas (excl. financeiras): R$ {desp - desp_fin:,.2f}\n"
+        f"  - Resultado Primário: R$ {resultado:,.2f}\n"
+        f"  Nota: cálculo simplificado; a metodologia completa exige "
+        f"excluir receitas financeiras (MDF 14ª ed., p. 264)."
+    )
+
+# ============================================================
+# 15. Resumo Fiscal (intervalo de anos)
+# ============================================================
+def gerar_resumo_fiscal(ano_inicial: int, ano_final: int, cod_ibge: int) -> str:
+    logging.info(f"Tool: gerar_resumo_fiscal({ano_inicial}-{ano_final}, {cod_ibge})")
+    memoria = carregar_memoria()
+    memoria['ultimo_municipio'] = cod_ibge
+    salvar_memoria(memoria)
+
+    anos = list(range(ano_inicial, ano_final + 1))
+    linhas = ["Ano | Rec (R$) | Desp (R$) | DC (R$) | DCL (R$) | DTP/RCL (%) | LC"]
+    for ano in anos:
+        try:
+            from siconfipy import get_fiscal, get_budget, get_annual_acc
+            rgf = get_fiscal(year=[ano], period=[3], cod=cod_ibge)
+            rreo = get_budget(year=[ano], period=[6], cod=cod_ibge)
+            dca = get_annual_acc(year=[ano], cod=cod_ibge)
+
+            v_dc, v_rcl = extrair_dc_rcl(rgf)
+            v_dtp, _ = extrair_dtp_rcl(rgf)
+            dtp_rcl = (v_dtp / v_rcl * 100) if v_dtp and v_rcl else None
+
+            ac = dca[dca['cod_conta'] == 'P1.1.0.0.0.00.00']['valor'].max()
+            pc = dca[dca['cod_conta'] == 'P2.1.0.0.0.00.00']['valor'].max()
+            lc = (ac / pc) if ac and pc else None
+
+            rec = rreo[
+                (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+                (rreo['coluna'].astype(str).str.contains('Até o Bimestre', case=False, na=False)) &
+                (rreo['conta'].astype(str).str.fullmatch(
+                    r'RECEITAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(I\)', case=False, na=False))
+            ]['valor'].max()
+
+            desp = rreo[
+                (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+                (rreo['coluna'].astype(str).str.contains(
+                    r'DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+                (rreo['conta'].astype(str).str.fullmatch(
+                    r'DESPESAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(VIII\)', case=False, na=False))
+            ]['valor'].max()
+
+            base02 = rgf[rgf['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)]
+            dcl_sel = base02[base02['conta'].astype(str).str.contains(
+                r'DÍVIDA CONSOLIDADA LÍQUIDA', case=False, na=False)]
+            v_dcl = dcl_sel['valor'].max() if not dcl_sel.empty else None
+
+            linhas.append(
+                f"{ano} | {rec or 0:,.0f} | {desp or 0:,.0f} | "
+                f"{v_dc or 0:,.0f} | {v_dcl or 0:,.0f} | "
+                f"{(dtp_rcl if dtp_rcl is not None else 0):.1f} | "
+                f"{(lc if lc is not None else 0):.2f}"
+            )
+        except Exception as e:
+            linhas.append(f"{ano} | erro: {e}")
+
+    return "Resumo Fiscal:\n" + "\n".join(linhas)
+
+# ============================================================
+# 16. Relatório Completo (14 indicadores)
+# ============================================================
+def gerar_relatorio_completo(ano_inicial: int, ano_final: int, cod_ibge: int) -> str:
+    logging.info(f"Tool: gerar_relatorio_completo({ano_inicial}-{ano_final}, {cod_ibge})")
+    memoria = carregar_memoria()
+    memoria['ultimo_municipio'] = cod_ibge
+    salvar_memoria(memoria)
+
+    anos = list(range(ano_inicial, ano_final + 1))
+    try:
+        from siconfipy import get_fiscal, get_budget, get_annual_acc
+        rgf = get_fiscal(year=anos, period=[3], cod=cod_ibge)
+        rreo = get_budget(year=anos, period=[6], cod=cod_ibge)
+        dca = get_annual_acc(year=anos, cod=cod_ibge)
+    except Exception as e:
+        return f"Erro na extração: {e}"
+
+    # ---------- 1. Balanço Patrimonial ----------
+    contas_bal = {
+        'Ativo Total': 'P1.0.0.0.0.00.00',
+        'Ativo Circulante': 'P1.1.0.0.0.00.00',
+        'Passivo Circulante': 'P2.1.0.0.0.00.00',
+        'Patrimônio Líquido': 'P2.3.0.0.0.00.00',
+    }
+    balanco = {}
+    for nome, cod in contas_bal.items():
+        v = dca[dca['cod_conta'] == cod]['valor'].max()
+        balanco[nome] = v
+
+    # ---------- 2. Receitas vs Despesas ----------
+    rec = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains('Até o Bimestre', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.fullmatch(
+            r'RECEITAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(I\)', case=False, na=False))
+    ]['valor'].max()
+    desp = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains('DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.fullmatch(
+            r'DESPESAS \(EXCETO INTRA-ORÇAMENTÁRIAS\)\s*\(VIII\)', case=False, na=False))
+    ]['valor'].max()
+
+    # ---------- 3-4. DC e DCL ----------
+    v_dc, v_rcl = extrair_dc_rcl(rgf)
+    base02 = rgf[rgf['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)]
+    dcl_sel = base02[base02['conta'].astype(str).str.contains(
+        r'DÍVIDA CONSOLIDADA LÍQUIDA', case=False, na=False)]
+    v_dcl = dcl_sel['valor'].max() if not dcl_sel.empty else None
+
+    # ---------- 5. Valores não integrantes da DC ----------
+    passivo_atuarial = base02[base02['conta'].astype(str).str.contains(
+        'Passivo Atuarial', case=False, na=False)]['valor'].max()
+    rp_np = base02[base02['conta'].astype(str).str.contains(
+        'RP Não-Processados', case=False, na=False)]['valor'].max()
+
+    # ---------- 6. Precatórios ----------
+    prec = base02[base02['conta'].astype(str).str.contains('Precatór', case=False, na=False)]
+    v_prec = prec['valor'].abs().sum() if not prec.empty else None
+
+    # ---------- 7. Restos a Pagar ----------
+    rap = base02[base02['conta'].astype(str).str.contains('Restos a Pagar', case=False, na=False)]
+    v_rap = rap['valor'].abs().sum() if not rap.empty else None
+
+    # ---------- 8. DTP / RCL ----------
+    v_dtp, _ = extrair_dtp_rcl(rgf)
+    dtp_rcl = (v_dtp / v_rcl * 100) if v_dtp and v_rcl else None
+
+    # ---------- 9. Liquidez Corrente ----------
+    ac = dca[dca['cod_conta'] == 'P1.1.0.0.0.00.00']['valor'].max()
+    pc = dca[dca['cod_conta'] == 'P2.1.0.0.0.00.00']['valor'].max()
+    lc = (ac / pc) if ac and pc else None
+
+    # ---------- 10. Composição das Receitas ----------
+    cats = {
+        'Tributárias': r'RECEITAS TRIBUTÁRIAS',
+        'Transferências': r'TRANSFERÊNCIAS CORRENTES',
+        'Contribuições': r'CONTRIBUIÇÕES',
+    }
+    comp_rec = {}
+    for nome, padrao in cats.items():
+        v = rreo[
+            (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+            (rreo['coluna'].astype(str).str.contains('Até o Bimestre', case=False, na=False)) &
+            (rreo['conta'].astype(str).str.fullmatch(padrao, case=False, na=False))
+        ]['valor'].max()
+        comp_rec[nome] = v
+
+    # ---------- 11. Despesas por Função ----------
+    funcs = ['Educação', 'Saúde', 'Administração']
+    desp_func = {}
+    for f in funcs:
+        padrao = rf'^\s*(\d+\s*[-\.]?\s*)?{re.escape(f)}\s*$'
+        v = rreo[
+            (rreo['anexo'].astype(str).str.contains('Anexo 02', case=False, na=False)) &
+            (rreo['coluna'].astype(str).str.contains('DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+            (rreo['conta'].astype(str).str.match(padrao, case=False, na=False))
+        ]['valor'].max()
+        desp_func[f] = v
+
+    # ---------- 12. Investimentos ----------
+    v_inv = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains('DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.fullmatch('INVESTIMENTOS', case=False, na=False))
+    ]['valor'].max()
+
+    # ---------- 13. Endividamento (DC/RCL e DCL/RCL) ----------
+    dc_rcl = (v_dc / v_rcl * 100) if v_dc and v_rcl else None
+    dcl_rcl = (v_dcl / v_rcl * 100) if v_dcl and v_rcl else None
+
+    # ---------- 14. Resultado Primário ----------
+    desp_fin = rreo[
+        (rreo['anexo'].astype(str).str.contains('Anexo 01', case=False, na=False)) &
+        (rreo['coluna'].astype(str).str.contains('DESPESAS EMPENHADAS ATÉ O BIMESTRE', case=False, na=False)) &
+        (rreo['conta'].astype(str).str.contains('JUROS E ENCARGOS DA DÍVIDA|AMORTIZAÇÃO DA DÍVIDA', case=False, na=False))
+    ]['valor'].max() or 0
+    resultado_primario = (rec or 0) - (desp or 0) + desp_fin
+
+    # ---------- Montagem do relatório ----------
+    def fmt(v):
+        return f"R$ {v:,.2f}" if v is not None else "N/D"
+
+    relatorio = f"""
+RELATÓRIO FISCAL COMPLETO — IBGE {cod_ibge} — {ano_inicial}–{ano_final}
+
+1. BALANÇO PATRIMONIAL (DCA)
+   - Ativo Total: {fmt(balanco.get('Ativo Total'))}
+   - Ativo Circulante: {fmt(balanco.get('Ativo Circulante'))}
+   - Passivo Circulante: {fmt(balanco.get('Passivo Circulante'))}
+   - Patrimônio Líquido: {fmt(balanco.get('Patrimônio Líquido'))}
+
+2. RECEITAS VS DESPESAS (RREO Anexo 01)
+   - Receitas arrecadadas: {fmt(rec)}
+   - Despesas empenhadas: {fmt(desp)}
+   - Resultado: {fmt((rec or 0) - (desp or 0))}
+
+3. DÍVIDA CONSOLIDADA BRUTA (RGF Anexo 02)
+   - DC: {fmt(v_dc)}
+
+4. DÍVIDA CONSOLIDADA LÍQUIDA (RGF Anexo 02)
+   - DCL: {fmt(v_dcl)}
+
+5. VALORES NÃO INTEGRANTES DA DC
+   - Passivo Atuarial: {fmt(passivo_atuarial)}
+   - RP Não Processados: {fmt(rp_np)}
+
+6. PRECATÓRIOS (RGF Anexo 02)
+   - Total: {fmt(v_prec)}
+
+7. RESTOS A PAGAR (RGF Anexo 02)
+   - Total: {fmt(v_rap)}
+
+8. DESPESA DE PESSOAL / RCL (RGF Anexo 06)
+   - DTP/RCL: {f'{dtp_rcl:.2f}%' if dtp_rcl else 'N/D'} (Limite LRF: 54%)
+
+9. LIQUIDEZ CORRENTE (DCA)
+   - LC: {f'{lc:.2f}' if lc else 'N/D'} (Solvência: > 1)
+
+10. COMPOSIÇÃO DAS RECEITAS (RREO Anexo 01)
+    - Tributárias: {fmt(comp_rec.get('Tributárias'))}
+    - Transferências: {fmt(comp_rec.get('Transferências'))}
+    - Contribuições: {fmt(comp_rec.get('Contribuições'))}
+
+11. DESPESAS POR FUNÇÃO (RREO Anexo 02)
+    - Educação: {fmt(desp_func.get('Educação'))}
+    - Saúde: {fmt(desp_func.get('Saúde'))}
+    - Administração: {fmt(desp_func.get('Administração'))}
+
+12. INVESTIMENTOS (RREO Anexo 01)
+    - Total: {fmt(v_inv)}
+
+13. ENDIVIDAMENTO (CAPAG)
+    - DC/RCL: {f'{dc_rcl:.2f}%' if dc_rcl else 'N/D'} (Limite: 120%)
+    - DCL/RCL: {f'{dcl_rcl:.2f}%' if dcl_rcl else 'N/D'}
+
+14. RESULTADO PRIMÁRIO (RREO Anexo 01)
+    - Resultado: {fmt(resultado_primario)}
+
+FIM DO RELATÓRIO.
+"""
+    return relatorio
+
+# --- Registro das Ferramentas ---
+TOOLS = {
+    # Ferramentas originais
+    "consultar_rgf_bruto": {"func": consultar_rgf_bruto},
+    "calcular_indicador_endividamento": {"func": calcular_indicador_endividamento},
+    "calcular_limite_pessoal": {"func": calcular_limite_pessoal},
+    "comparar_indicador": {"func": comparar_indicador},
+    # Ferramentas de dívida (RGF Anexo 02)
+    "consultar_precatorios": {"func": consultar_precatorios},
+    "consultar_restos_a_pagar": {"func": consultar_restos_a_pagar},
+    "consultar_divida_detalhada": {"func": consultar_divida_detalhada},
+    # Ferramentas de escopo ampliado
+    "consultar_balanco_patrimonial": {"func": consultar_balanco_patrimonial},
+    "consultar_receitas_despesas": {"func": consultar_receitas_despesas},
+    "consultar_liquidez": {"func": consultar_liquidez},
+    "consultar_composicao_receitas": {"func": consultar_composicao_receitas},
+    "consultar_despesas_por_funcao": {"func": consultar_despesas_por_funcao},
+    "consultar_investimentos": {"func": consultar_investimentos},
+    "calcular_resultado_primario": {"func": calcular_resultado_primario},
+    "gerar_resumo_fiscal": {"func": gerar_resumo_fiscal},
+    "gerar_relatorio_completo": {"func": gerar_relatorio_completo},
+}
+
+# --- Schema das Ferramentas para o LLM ---
+TOOLS_SCHEMA = [
+    # Ferramentas originais
+    {"type": "function", "function": {
+        "name": "consultar_rgf_bruto",
+        "description": "Consulta dados brutos de pessoal do RGF para um ano e município.",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "calcular_indicador_endividamento",
+        "description": "Calcula DC/RCL e a nota CAPAG (Indicador I).",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "calcular_limite_pessoal",
+        "description": "Calcula DTP/RCL e verifica o limite LRF de 54%.",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "comparar_indicador",
+        "description": "Compara um indicador (endividamento ou pessoal) entre dois anos.",
+        "parameters": {"type": "object",
+            "properties": {
+                "indicador": {"type": "string", "enum": ["endividamento", "pessoal"]},
+                "ano1": {"type": "integer"}, "ano2": {"type": "integer"},
+                "cod_ibge": {"type": "integer"}},
+            "required": ["indicador", "ano1", "ano2", "cod_ibge"]}}},
+    # Ferramentas de dívida (RGF Anexo 02)
+    {"type": "function", "function": {
+        "name": "consultar_precatorios",
+        "description": ("Consulta o estoque de precatórios no RGF Anexo 02, "
+                        "detalhado por categoria (anteriores/posteriores a 05/05/2000)."),
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "consultar_restos_a_pagar",
+        "description": "Consulta o estoque de Restos a Pagar no RGF Anexo 02.",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "consultar_divida_detalhada",
+        "description": ("Consulta DC, DCL e deduções (disponibilidade de caixa, "
+                        "haveres, RAP processados) no RGF Anexo 02."),
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    # Ferramentas de escopo ampliado
+    {"type": "function", "function": {
+        "name": "consultar_balanco_patrimonial",
+        "description": "Consulta Ativo, Passivo e PL no DCA (Anexo I-AB).",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "consultar_receitas_despesas",
+        "description": "Consulta receitas arrecadadas e despesas empenhadas (RREO Anexo 01).",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "consultar_liquidez",
+        "description": "Consulta o índice de liquidez corrente (DCA).",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "consultar_composicao_receitas",
+        "description": "Consulta a composição das receitas por categoria econômica (RREO Anexo 01).",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "consultar_despesas_por_funcao",
+        "description": "Consulta despesas empenhadas por função (RREO Anexo 02).",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "consultar_investimentos",
+        "description": "Consulta investimentos (grupo 4) no RREO Anexo 01.",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "calcular_resultado_primario",
+        "description": "Calcula o resultado primário acima da linha (RREO Anexo 01).",
+        "parameters": {"type": "object",
+            "properties": {"ano": {"type": "integer"}, "cod_ibge": {"type": "integer"}},
+            "required": ["ano", "cod_ibge"]}}},
+    {"type": "function", "function": {
+        "name": "gerar_resumo_fiscal",
+        "description": "Gera uma tabela consolidada dos principais indicadores para um intervalo de anos.",
+        "parameters": {"type": "object",
+            "properties": {"ano_inicial": {"type": "integer"},
+                           "ano_final": {"type": "integer"},
+                           "cod_ibge": {"type": "integer"}},
+            "required": ["ano_inicial", "ano_final", "cod_ibge"]}}},
+    # Relatório Completo (nova)
+    {"type": "function", "function": {
+        "name": "gerar_relatorio_completo",
+        "description": ("Gera um relatório completo com os 14 indicadores fiscais "
+                        "(balanço, receitas/despesas, DC, DCL, precatórios, RAP, "
+                        "DTP/RCL, liquidez, composição, funções, investimentos, "
+                        "endividamento, resultado primário) para um intervalo de anos."),
+        "parameters": {"type": "object",
+            "properties": {"ano_inicial": {"type": "integer"},
+                           "ano_final": {"type": "integer"},
+                           "cod_ibge": {"type": "integer"}},
+            "required": ["ano_inicial", "ano_final", "cod_ibge"]}}}
+]
+
+# --- Orquestrador (Chamada ao LLM) ---
+def chamar_llm(mensagens: list) -> dict:
+    client = Groq(api_key=API_KEY)
+
+    memoria = carregar_memoria()
+    municipio_contexto = (
+        f"O último município consultado tem o código IBGE {memoria['ultimo_municipio']}."
+        if 'ultimo_municipio' in memoria else "Nenhum município definido ainda."
+    )
+
+    system_prompt = {
+    "role": "system",
+    "content": f"""Você é um analista fiscal especialista no SICONFI.
+Use as ferramentas fornecidas para obter dados. NUNCA invente valores.
+
+CONTEXTO ATUAL: {municipio_contexto}
+Último ano fiscal fechado: {ultimo_ano_fechado()}.
+
+ESCOPO DAS FERRAMENTAS (não tente usar fora disso):
+- consultar_rgf_bruto: contas de pessoal do RGF.
+- calcular_indicador_endividamento: DC/RCL e nota CAPAG.
+- calcular_limite_pessoal: DTP/RCL e limite LRF.
+- comparar_indicador: comparação de endividamento ou pessoal entre anos.
+- consultar_precatorios: precatórios do RGF Anexo 02.
+- consultar_restos_a_pagar: Restos a Pagar do RGF Anexo 02.
+- consultar_divida_detalhada: DC, DCL e deduções do RGF Anexo 02.
+- consultar_balanco_patrimonial: Ativo, Passivo e PL do DCA.
+- consultar_receitas_despesas: receitas arrecadadas e despesas empenhadas (RREO Anexo 01).
+- consultar_liquidez: liquidez corrente (DCA).
+- consultar_composicao_receitas: composição das receitas (RREO Anexo 01).
+- consultar_despesas_por_funcao: despesas por função (RREO Anexo 02).
+- consultar_investimentos: investimentos (grupo 4, RREO Anexo 01).
+- calcular_resultado_primario: resultado primário acima da linha.
+- gerar_resumo_fiscal: tabela consolidada de indicadores para um intervalo de anos.
+- gerar_relatorio_completo: relatório completo com os 14 indicadores fiscais.
+
+REGRAS DE OURO:
+1. NUNCA faça cálculos matemáticos por conta própria — use as ferramentas.
+2. Para precatórios, use 'consultar_precatorios' (NÃO use 'consultar_rgf_bruto').
+3. Para Restos a Pagar, use 'consultar_restos_a_pagar'.
+4. Para dívida detalhada, use 'consultar_divida_detalhada'.
+5. Para dívida/CAPAG, use 'calcular_indicador_endividamento'.
+   - Limites CAPAG: A <60%, B 60%–100%, C >100% (Portaria MF 1.583/2023).
+6. Para despesa com pessoal/LRF, use 'calcular_limite_pessoal'.
+   - Limite LRF: 54% da RCL para o Executivo municipal (art. 20, III, 'b').
+7. Para comparar anos, use 'comparar_indicador'.
+8. Para balanço, liquidez, receitas/despesas, composição, funções,
+   investimentos, resultado primário ou resumo, use a ferramenta específica.
+9. Se o usuário não informar o código IBGE, use o do contexto acima.
+10. Se o ano solicitado for maior que {ultimo_ano_fechado()}, informe que
+    o ano ainda não está fiscalmente fechado e sugira o último disponível.
+11. Se o tema NÃO estiver no escopo, responda: "Não tenho ferramenta para
+    consultar [tema]. Posso responder sobre pessoal, endividamento, precatórios,
+    restos a pagar, dívida detalhada, balanço, liquidez, receitas/despesas,
+    composição de receitas, despesas por função, investimentos, resultado
+    primário ou resumo fiscal."
+12. NÃO repita a mesma ferramenta com os mesmos argumentos. Se a resposta
+    anterior não foi suficiente, peça ao usuário para refinar a pergunta.
+15. Para pedidos de "relatório completo", "todos os indicadores" ou
+    "análise geral", use 'gerar_relatorio_completo' (NÃO chame as
+    ferramentas individuais uma a uma — isso estouraria o limite de passos).
+    Após receber o relatório, interprete os resultados: destaque pontos
+    fortes, riscos e recomendações, citando a fonte (RGF, RREO, DCA).
+
+    Na interpretação, estruture a resposta em:
+    1. Pontos fortes (com valores e fontes)
+    2. Riscos (com valores e fontes)
+    3. Recomendações (com base no Manual 2026)
+
+Se você já tem a resposta final, responda em texto simples e cite a fonte
+(RGF Anexo 02, Anexo 06, RREO Anexo 01/02, DCA)."""
+}
+
+    mensagens_completas = [system_prompt] + mensagens
+
+    try:
+        response = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=mensagens_completas,
+            tools=TOOLS_SCHEMA,
+            tool_choice="auto",
+            max_tokens=4096,
+            temperature=0.1
+        )
+        message = response.choices[0].message
+        if message.tool_calls:
+            tc = message.tool_calls[0]
+            return {"tool": tc.function.name, "args": json.loads(tc.function.arguments),
+                    "tool_call_id": tc.id}
+        return {"answer": message.content}
+    except Exception as e:
+        logging.error(f"Erro na chamada do Groq: {e}")
+        return {"answer": f"Erro no modelo: {e}"}
+
+def executar_ferramenta(nome: str, args: dict) -> str:
+    if nome not in TOOLS:
+        return f"Erro: Ferramenta '{nome}' não permitida."
+    try:
+        return TOOLS[nome]["func"](**args)
+    except Exception as e:
+        logging.error(f"Erro ao executar {nome}: {e}")
+        return f"Erro ao executar: {e}"
+
+# --- Loop Principal do Agente (com detecção de loop tolerante) ---
+def agente(objetivo: str, historico_anterior: list = None, max_passos: int = 20):
+    historico = (historico_anterior or []) + [{"role": "user", "content": objetivo}]
+    contagem_chamadas = {}
+    LIMITE_REPETICAO = 2
+
+    for passo in range(max_passos):
+        resposta_llm = chamar_llm(historico)
+
+        if "answer" in resposta_llm:
+            return resposta_llm["answer"]
+
+        if "tool" in resposta_llm:
+            chave = (resposta_llm["tool"],
+                     json.dumps(resposta_llm["args"], sort_keys=True))
+            contagem_chamadas[chave] = contagem_chamadas.get(chave, 0) + 1
+
+            if contagem_chamadas[chave] > LIMITE_REPETICAO:
+                return (
+                    f"⚠️ Detectei que a ferramenta '{resposta_llm['tool']}' foi "
+                    f"chamada repetidamente com os mesmos argumentos "
+                    f"({resposta_llm['args']}). Isso pode indicar que:\n"
+                    f"1. O dado que você quer não está disponível para esse ano/ente.\n"
+                    f"2. A consulta precisa ser mais específica "
+                    f"(ex.: 'mostre apenas a DTP').\n\n"
+                    f"Tente reformular a pergunta ou verificar se o ano está correto."
+                )
+
+            resultado = executar_ferramenta(resposta_llm["tool"], resposta_llm["args"])
+            historico.append({
+                "role": "assistant", "content": None,
+                "tool_calls": [{"id": resposta_llm["tool_call_id"], "type": "function",
+                    "function": {"name": resposta_llm["tool"],
+                                 "arguments": json.dumps(resposta_llm["args"])}}]
+            })
+            historico.append({"role": "tool",
+                              "tool_call_id": resposta_llm["tool_call_id"],
+                              "content": resultado})
+        else:
+            return "Erro: Resposta inválida do modelo."
+    return "Limite de passos atingido."
+
+# --- Interface do Usuário (Streamlit) ---
+st.title("🤖 Agente Fiscal SICONFI")
+st.markdown("Selecione o município na barra lateral e faça sua pergunta no chat.")
+
+# BARRA LATERAL
+with st.sidebar:
+    st.header("📍 Seleção de Município")
+    estados = get_estados()
+    if estados:
+        uf_sigla = st.selectbox("Estado (UF):", options=list(estados.keys()),
+                                index=None, placeholder="Escolha um Estado...")
+        if uf_sigla:
+            uf_id = estados[uf_sigla]
+            municipios = get_municipios(uf_id)
+            if municipios:
+                municipio_nome = st.selectbox(
+                    f"Município ({uf_sigla}):",
+                    options=list(municipios.keys()), index=None,
+                    placeholder="Escolha um Município...")
+                if municipio_nome:
+                    cod_ibge = municipios[municipio_nome]
+                    st.success(f"**{municipio_nome}**\nCódigo IBGE: {cod_ibge}")
+                    st.caption(f"Último ano fiscal fechado: **{ultimo_ano_fechado()}**")
+
+                    memoria = carregar_memoria()
+                    if memoria.get('ultimo_municipio') != cod_ibge:
+                        memoria['ultimo_municipio'] = cod_ibge
+                        memoria['ultimo_nome'] = municipio_nome
+                        salvar_memoria(memoria)
+                        st.session_state.messages = []
+                        st.rerun()
+
+    if st.button("🗑️ Limpar conversa"):
+        st.session_state.messages = []
+        st.rerun()
+
+    # --- Disclaimer na Barra Lateral ---
+    st.markdown("---")
+    st.markdown(
+        """
+        <div style="margin-top: 16px; font-size: 11px; color: #d39e00; font-weight: 500; margin-bottom: 4px;">
+            ⚠️ <strong>Aviso Legal:</strong>
+        </div>
+        <div style="font-size: 11px; color: #6c757d; line-height: 1.4;">
+            Ferramenta de análise exploratória com fins educacionais e de pesquisa.
+            Não substitui auditoria contábil oficial, parecer técnico ou a consulta aos relatórios fiscais originais do ente.
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+# --- Chat ---
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+if prompt := st.chat_input("Qual sua pergunta sobre o município?"):
+    memoria = carregar_memoria()
+    if 'ultimo_municipio' not in memoria:
+        st.warning("⚠️ Por favor, selecione um município na barra lateral antes de fazer uma pergunta.")
+    else:
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+
+        with st.chat_message("assistant"):
+            with st.spinner("Analisando os dados do SICONFI..."):
+                # Inclui as últimas 4 mensagens do histórico para contexto
+                historico_anterior = (
+                    st.session_state.messages[-4:-1]
+                    if len(st.session_state.messages) > 1 else []
+                )
+                resposta = agente(prompt, historico_anterior=historico_anterior)
+            st.markdown(resposta)
+
+        st.session_state.messages.append({"role": "assistant", "content": resposta})
+
+# --- Rodapé com Disclaimer ---
+st.markdown("""
+<style>
+.footer {
+    position: fixed;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    background-color: rgba(255, 255, 255, 0.95); /* Fundo leve para garantir legibilidade sobre o conteúdo */
+    color: #6c757d;
+    text-align: center;
+    padding: 8px 10px;
+    font-size: 13px;
+    z-index: 100;
+    border-top: 1px solid #e9ecef;
+    line-height: 1.4;
+}
+/* Ajuste para modo escuro do Streamlit */
+[data-theme="dark"] .footer {
+    background-color: rgba(14, 17, 23, 0.95);
+    border-top: 1px solid #262730;
+}
+.footer a {
+    color: #007bff;
+    text-decoration: none;
+    font-weight: bold;
+}
+.footer a:hover {
+    text-decoration: underline;
+}
+</style>
+<div class="footer">
+    <span>
+        Desenvolvido por <a href="https://ferreiraguilher.me" target="_blank">Guilherme Ferreira</a> |
+        <a href="https://github.com/guiajf" target="_blank">GitHub</a>
+    </span>
+</div>
+""", unsafe_allow_html=True)
