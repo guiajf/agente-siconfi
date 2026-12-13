@@ -35,18 +35,19 @@ def salvar_memoria(memoria):
     MEMORY_FILE.write_text(json.dumps(memoria, indent=2))
 
 # --- Funções de Apoio (API do IBGE) ---
-@st.cache_data(ttl=3600)
-def get_estados():
+@st.cache_data(ttl=86400)  # Armazena em cache por 24 horas (86400 segundos)
+def get_estados() -> dict[str, int]:
+    url = "https://servicodados.ibge.gov.br/api/v1/localidades/estados"
     try:
-        res = requests.get("https://servicodados.ibge.gov.br/api/v1/localidades/estados", timeout=10)
+        res = requests.get(url, timeout=10)
         res.raise_for_status()
-        estados = sorted(res.json(), key=lambda x: x['sigla'])
-        return {e['sigla']: e['id'] for e in estados}
-    except Exception as e:
+        estados = sorted(res.json(), key=lambda x: x["sigla"])
+        return {e["sigla"]: e["id"] for e in estados}
+    except requests.RequestException as e:
         st.error(f"Erro ao buscar estados: {e}")
         return {}
 
-@st.cache_data(ttl=3600)
+@st.cache_data(ttl=86400)
 def get_municipios(uf_id):
     try:
         res = requests.get(f"https://servicodados.ibge.gov.br/api/v1/localidades/estados/{uf_id}/municipios", timeout=10)
