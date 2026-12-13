@@ -1209,85 +1209,89 @@ def agente(objetivo: str, historico_anterior: list = None, max_passos: int = 20)
     return "Limite de passos atingido."
 
 # --- Interface do Usuário (Streamlit) ---
+# --- Interface do Usuário (Streamlit) ---
 st.title("🤖 Agente Fiscal SICONFI")
-st.markdown("Selecione o município na barra lateral e faça sua pergunta no chat.")
 
-# BARRA LATERAL
-with st.sidebar:
-    st.header("📍 Seleção de Município")
-    estados = get_estados()
-    if estados:
-        uf_sigla = st.selectbox("Estado (UF):", options=list(estados.keys()),
-                                index=None, placeholder="Escolha um Estado...")
-        if uf_sigla:
-            uf_id = estados[uf_sigla]
-            municipios = get_municipios(uf_id)
-            if municipios:
-                municipio_nome = st.selectbox(
-                    f"Município ({uf_sigla}):",
-                    options=list(municipios.keys()), index=None,
-                    placeholder="Escolha um Município...")
-                if municipio_nome:
-                    cod_ibge = municipios[municipio_nome]
-                    st.success(f"**{municipio_nome}**\nCódigo IBGE: {cod_ibge}")
-                    st.caption(f"Último ano fiscal fechado: **{ultimo_ano_fechado()}**")
+# Criar as abas
+tab_chat, tab_guia = st.tabs(["💬 Chat", "📖 Guia de Uso"])
 
-                    memoria = carregar_memoria()
-                    if memoria.get('ultimo_municipio') != cod_ibge:
-                        memoria['ultimo_municipio'] = cod_ibge
-                        memoria['ultimo_nome'] = municipio_nome
-                        salvar_memoria(memoria)
-                        st.session_state.messages = []
-                        st.rerun()
+# ==========================================
+# ABA 1: GUIA DE USO (ORIENTAÇÃO)
+# ==========================================
+with tab_guia:
+    st.header("Bem-vindo ao Agente Fiscal SICONFI")
+    st.markdown("""
+    Este agente foi projetado para facilitar a análise fiscal de municípios brasileiros, 
+    extraindo dados diretamente do **Siconfi** (Sistema de Informações Contábeis e Fiscais do Setor Público Brasileiro).
+    
+    ### 🎯 O que ele pode fazer?
+    O agente é capaz de calcular e interpretar indicadores baseados no **Manual de Análise Fiscal 2026** (Tesouro Nacional), tais como:
+    - **Endividamento (CAPAG):** Dívida Consolidada / RCL.
+    - **Limite de Pessoal (LRF):** Despesa Total com Pessoal / RCL (limite de 54%).
+    - **Precatórios e Restos a Pagar:** Estoques e evolução.
+    - **Balanço Patrimonial e Liquidez:** Ativo, Passivo e Índice de Liquidez Corrente.
+    - **Receitas e Despesas:** Composição, Resultado Primário e Investimentos.
+    
+    ### 💡 Como fazer perguntas (Exemplos)
+    Para obter as melhores respostas, seja específico. Sempre que possível, inclua o **ano** e o **indicador** desejado.
+    
+    **Exemplos de perguntas individuais:**
+    - *"Qual foi o índice de liquidez corrente em 2024?"*
+    - *"A despesa com pessoal em 2023 ficou dentro do limite de 54%?"*
+    - *"Mostre o estoque de precatórios de 2022."*
+    - *"Qual o resultado primário de 2024?"*
+    
+    **Exemplos de perguntas combinadas:**
+    - *"Compare a despesa com pessoal entre 2021 e 2024."*
+    - *"Faça um diagnóstico rápido do município em 2024: como está o endividamento, o limite de pessoal e a liquidez?"*
+    
+    **Pedido de Relatório Completo:**
+    - *"Faça um relatório completo da situação fiscal do município, de 2019 a 2024. Extraia os 14 indicadores e interprete os resultados, destacando pontos fortes, riscos e recomendações."*
+    
+    ### ⚠️ Limitações Importantes
+    - O agente **só responde** sobre os temas para os quais possui ferramentas (ex.: não responde sobre IDEB, merenda escolar ou dados populacionais).
+    - O último ano fiscal fechado é **{ultimo_ano_fechado()}**. O agente não analisará anos posteriores, pois os dados ainda não foram consolidados no Siconfi.
+    - Esta é uma ferramenta de **apoio à decisão**. Não substitui laudos técnicos, auditorias ou a consulta aos relatórios originais.
+    
+    ### 🚀 Como começar?
+    1. Selecione o **Estado (UF)** e o **Município** na barra lateral esquerda.
+    2. Vá para a aba **"💬 Chat"** e digite sua pergunta.
+    """)
 
-    if st.button("🗑️ Limpar conversa"):
+# ==========================================
+# ABA 2: CHAT (AGENTE)
+# ==========================================
+with tab_chat:
+    st.markdown("Selecione o município na barra lateral e faça sua pergunta no chat.")
+    
+    # --- Chat ---
+    if "messages" not in st.session_state:
         st.session_state.messages = []
-        st.rerun()
 
-    # --- Disclaimer na Barra Lateral ---
-    st.markdown("---")
-    st.markdown(
-        """
-        <div style="margin-top: 16px; font-size: 11px; color: #d39e00; font-weight: 500; margin-bottom: 4px;">
-            ⚠️ <strong>Aviso Legal:</strong>
-        </div>
-        <div style="font-size: 11px; color: #6c757d; line-height: 1.4;">
-            Ferramenta de análise exploratória com fins educacionais e de pesquisa.
-            Não substitui auditoria contábil oficial, parecer técnico ou a consulta aos relatórios fiscais originais do ente.
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+    for message in st.session_state.messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
 
-# --- Chat ---
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+    if prompt := st.chat_input("Qual sua pergunta sobre o município?"):
+        memoria = carregar_memoria()
+        if 'ultimo_municipio' not in memoria:
+            st.warning("⚠️ Por favor, selecione um município na barra lateral antes de fazer uma pergunta.")
+        else:
+            st.session_state.messages.append({"role": "user", "content": prompt})
+            with st.chat_message("user"):
+                st.markdown(prompt)
 
-for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+            with st.chat_message("assistant"):
+                with st.spinner("Analisando os dados do SICONFI..."):
+                    historico_anterior = (
+                        st.session_state.messages[-4:-1]
+                        if len(st.session_state.messages) > 1 else []
+                    )
+                    resposta = agente(prompt, historico_anterior=historico_anterior)
+                st.markdown(resposta)
 
-if prompt := st.chat_input("Qual sua pergunta sobre o município?"):
-    memoria = carregar_memoria()
-    if 'ultimo_municipio' not in memoria:
-        st.warning("⚠️ Por favor, selecione um município na barra lateral antes de fazer uma pergunta.")
-    else:
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            st.markdown(prompt)
-
-        with st.chat_message("assistant"):
-            with st.spinner("Analisando os dados do SICONFI..."):
-                # Inclui as últimas 4 mensagens do histórico para contexto
-                historico_anterior = (
-                    st.session_state.messages[-4:-1]
-                    if len(st.session_state.messages) > 1 else []
-                )
-                resposta = agente(prompt, historico_anterior=historico_anterior)
-            st.markdown(resposta)
-
-        st.session_state.messages.append({"role": "assistant", "content": resposta})
-
+            st.session_state.messages.append({"role": "assistant", "content": resposta})
+            
 # --- Rodapé com Disclaimer ---
 st.markdown("""
 <style>
