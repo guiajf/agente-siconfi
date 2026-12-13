@@ -1212,6 +1212,54 @@ def agente(objetivo: str, historico_anterior: list = None, max_passos: int = 20)
 # --- Interface do Usuário (Streamlit) ---
 st.title("🤖 Agente Fiscal SICONFI")
 
+# BARRA LATERAL
+with st.sidebar:
+    st.header("📍 Seleção de Município")
+    estados = get_estados()
+    if estados:
+        uf_sigla = st.selectbox("Estado (UF):", options=list(estados.keys()),
+                                index=None, placeholder="Escolha um Estado...")
+        if uf_sigla:
+            uf_id = estados[uf_sigla]
+            municipios = get_municipios(uf_id)
+            if municipios:
+                municipio_nome = st.selectbox(
+                    f"Município ({uf_sigla}):",
+                    options=list(municipios.keys()), index=None,
+                    placeholder="Escolha um Município...")
+                if municipio_nome:
+                    cod_ibge = municipios[municipio_nome]
+                    st.success(f"**{municipio_nome}**\nCódigo IBGE: {cod_ibge}")
+                    st.caption(f"Último ano fiscal fechado: **{ultimo_ano_fechado()}**")
+
+                    memoria = carregar_memoria()
+                    if memoria.get('ultimo_municipio') != cod_ibge:
+                        memoria['ultimo_municipio'] = cod_ibge
+                        memoria['ultimo_nome'] = municipio_nome
+                        salvar_memoria(memoria)
+                        st.session_state.messages = []
+                        st.rerun()
+
+    if st.button("🗑️ Limpar conversa"):
+        st.session_state.messages = []
+        st.rerun()
+
+    # --- Disclaimer na Barra Lateral ---
+    st.markdown("---")
+    st.markdown(
+        """
+        <div style="margin-top: 16px; font-size: 11px; color: #d39e00; font-weight: 500; margin-bottom: 4px;">
+            ⚠️ <strong>Aviso Legal:</strong>
+        </div>
+        <div style="font-size: 11px; color: #6c757d; line-height: 1.4;">
+            Ferramenta de análise exploratória com fins educacionais e de pesquisa.
+            Não substitui auditoria contábil oficial, parecer técnico ou a consulta aos relatórios fiscais originais do ente.
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+
 # Criar as abas
 tab_chat, tab_guia = st.tabs(["💬 Chat", "📖 Guia de Uso"])
 
