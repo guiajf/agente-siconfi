@@ -874,7 +874,7 @@ def gerar_relatorio_completo(ano_inicial: int, ano_final: int, cod_ibge: int) ->
 # ============================================================
 # 16. Relatório Completo (14 indicadores)
 # ============================================================
-def gerar_relatorio_completo(ano_inicial: int, ano_final: int, cod_ibge: int) -> str:
+def gerar_resumo_fiscal(ano_inicial: int, ano_final: int, cod_ibge: int) -> str:
     logging.info(f"Tool: gerar_relatorio_completo({ano_inicial}-{ano_final}, {cod_ibge})")
     memoria = carregar_memoria()
     memoria['ultimo_municipio'] = cod_ibge
