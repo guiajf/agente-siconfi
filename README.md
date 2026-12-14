@@ -157,6 +157,16 @@ Um **rodapé** fixo com adaptação automática para o tema escuro fecha a inter
 * Exportação do relatório em PDF/Markdown.
 * Cache em Redis para acelerar consultas repetidas entre usuários.
 
+### Referências técnicas e normativas
+
+A lógica deste agente é estritamente baseada em normativos oficiais:
+
+• Manual de Análise Fiscal([Tesouro Nacional](https://www.tesourotransparente.gov.br/publicacoes/manual-de-analise-fiscal-de-estados-e-municipios/2026/114?ano_selecionado=2026)
+• Lei de Responsabilidade Fiscal ([LC 101/2000](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp101.htm?spm=a2ty_o01.29997173.0.0.24f2c921Msu4KH))
+• Portaria MF 1.583/2023 ([Critérios CAPAG](https://www.legisweb.com.br/legislacao/?id=453124))
+• Dados extraídos via **API** oficial do **SICONFI** e **IBGE**, utilizando a biblioteca *siconfipy*.
+• Arquitetura de Agente baseada no padrão de *Tool Calling* da **OpenAI/Groq** e **UI** em *Streamlit*.
+
 ### Conclusão
 
 O Agente Fiscal SICONFI é um exemplo prático de como LLMs + tool calling + dados públicos podem democratizar o acesso à análise técnica de alto nível. Em vez de substituir o analista, a ferramenta amplifica sua capacidade: o profissional deixa de gastar horas extraindo números e passa a focar no que realmente importa: a interpretação, o diagnóstico e a recomendação.
