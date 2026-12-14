@@ -43,7 +43,7 @@ Cada ferramenta é uma função Python pura, com assinatura tipada e registrada 
 
 **1. Ferramentas de endividamento e pessoal (RGF)**
 
-*calcular_indicador_endividamento*: calcula DC/RCL e classifica na CAPAG (A < 60%, B 60–100%, C > 100%, conforme Portaria MF 1.583/2023).<br>
+*calcular_indicador_endividamento*: calcula DC/RCL e classifica na CAPAG (A < 60%, B 60–100%, C > 100% (Portaria MF 1.583/2023).<br>
 *calcular_limite_pessoal*: calcula DTP/RCL e verifica o limite de 54% da LRF (art. 20, III, 'b').<br>
 *comparar_indicador*: compara endividamento ou pessoal entre dois exercícios, retornando a variação em pontos percentuais.<br>
 *consultar_rgf_bruto*: devolve as contas de pessoal do RGF para inspeção detalhada.
