@@ -165,7 +165,7 @@ A lógica deste agente é estritamente baseada em normativos oficiais:
 • Lei de Responsabilidade Fiscal ([LC 101/2000](https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp101.htm?spm=a2ty_o01.29997173.0.0.24f2c921Msu4KH)).<br>
 • Portaria MF 1.583/2023 ([Critérios CAPAG](https://www.legisweb.com.br/legislacao/?id=453124)).<br>
 • Dados extraídos via **API** oficial do **SICONFI** e **IBGE**, utilizando a biblioteca *siconfipy*.<br>
-• Arquitetura de Agente baseada no padrão de *Tool Calling* da **OpenAI/Groq** e **UI** em *Streamlit*.
+• Arquitetura de Agente baseada no padrão de [*Tool Calling*](https://developers.openai.com/api/docs/guides/function-calling) da **OpenAI** e [**UI**](https://docs.streamlit.io/develop/api-reference/chat?spm=a2ty_o01.29997173.0.0.24f2c9211uLlHQ) em *Streamlit*.
 
 ### Conclusão
 
