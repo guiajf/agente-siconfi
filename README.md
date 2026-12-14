@@ -38,30 +38,30 @@ O modelo não calcula nada sozinho — ele decide qual ferramenta chamar, com qu
 
 Cada ferramenta é uma função Python pura, com assinatura tipada e registrada em dois lugares: no dicionário TOOLS (para execução) e no TOOLS_SCHEMA (para o LLM saber como chamá-la).
 
-**1. Ferramentas de endividamento e pessoal (RGF)**
-calcular_indicador_endividamento — calcula DC/RCL e classifica na CAPAG (A < 60%, B 60–100%, C > 100%, conforme Portaria MF 1.583/2023).
-calcular_limite_pessoal — calcula DTP/RCL e verifica o limite de 54% da LRF (art. 20, III, 'b').
-comparar_indicador — compara endividamento ou pessoal entre dois exercícios, retornando a variação em pontos percentuais.
+**1. Ferramentas de endividamento e pessoal (RGF):**
+calcular_indicador_endividamento — calcula DC/RCL e classifica na CAPAG (A < 60%, B 60–100%, C > 100%, conforme Portaria MF 1.583/2023).<br>
+calcular_limite_pessoal — calcula DTP/RCL e verifica o limite de 54% da LRF (art. 20, III, 'b').<br>
+comparar_indicador — compara endividamento ou pessoal entre dois exercícios, retornando a variação em pontos percentuais.<br>
 consultar_rgf_bruto — devolve as contas de pessoal do RGF para inspeção detalhada.
 
-**2. Ferramentas de dívida detalhada (RGF Anexo 02)**
-consultar_precatorios — estoque por categoria (anteriores/posteriores a 05/05/2000).
-consultar_restos_a_pagar — RAP processados e não processados.
+**2. Ferramentas de dívida detalhada (RGF Anexo 02):**
+consultar_precatorios — estoque por categoria (anteriores/posteriores a 05/05/2000).<br>
+consultar_restos_a_pagar — RAP processados e não processados.<br>
 consultar_divida_detalhada — DC, DCL, deduções (disponibilidade de caixa, haveres financeiros).
 
-**3. Ferramentas de balanço e liquidez (DCA)**
-consultar_balanco_patrimonial — Ativo Total, Circulante, Passivo e PL.
+**3. Ferramentas de balanço e liquidez (DCA):**
+consultar_balanco_patrimonial — Ativo Total, Circulante, Passivo e PL.<br>
 consultar_liquidez — índice de liquidez corrente (AC/PC).
 
 **4. Ferramentas orçamentárias (RREO)**
-consultar_receitas_despesas — receitas arrecadadas vs. despesas empenhadas.
-consultar_composicao_receitas - breakdown por categoria econômica (tributárias, transferências, contribuições etc.).
-consultar_despesas_por_funcao — Educação, Saúde, Assistência Social, Urbanismo…
-consultar_investimentos — grupo 4 (natureza de despesa).
+consultar_receitas_despesas — receitas arrecadadas vs. despesas empenhadas.<br>
+consultar_composicao_receitas - breakdown por categoria econômica (tributárias, transferências, contribuições etc.).<br>
+consultar_despesas_por_funcao — Educação, Saúde, Assistência Social, Urbanismo.<br>
+consultar_investimentos — grupo 4 (natureza de despesa).<br>
 calcular_resultado_primario — resultado acima da linha, excluindo despesas financeiras.
 
 **5. Ferramentas de síntese**
-gerar_resumo_fiscal — tabela consolidada para um intervalo de anos.
+gerar_resumo_fiscal — tabela consolidada para um intervalo de anos.<br>
 gerar_relatorio_completo — os 14 indicadores fiscais em série histórica, com interpretação estruturada (pontos fortes, riscos, recomendações).
 
 ### Metodologia: como o agente "pensa"
