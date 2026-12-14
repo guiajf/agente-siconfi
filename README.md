@@ -90,5 +90,62 @@ for passo in range(max_passos):
         resultado = executar_ferramenta(...)
         historico.append(tool_call)
         historico.append(tool_result)
-
 ```
+
+A cada iteração, o modelo recebe o histórico completo e decide: (a) responder diretamente, ou (b) chamar uma ferramenta. O resultado da ferramenta é reinjetado no contexto, permitindo raciocínio *multi-step*.
+
+**Detecção de loops**
+
+Um dos problemas clássicos de agentes é o loop infinito — o modelo insiste em chamar a mesma ferramenta com os mesmos argumentos. Implementei um contador por par (*tool*, *args*) e, após 2 repetições, o agente interrompe e devolve uma mensagem explicativa ao usuário, sugerindo reformulação.
+
+**System prompt rico em regras de domínio**
+
+O *prompt* de sistema contém:
+
+* Contexto atual (último município consultado, último ano fechado).
+* Escopo explícito das ferramentas (evita alucinações).
+* Regras de ouro ("NUNCA faça cálculos matemáticos por conta própria", "Para precatórios use consultar_precatorios, NÃO consultar_rgf_bruto").
+* Instruções de formatação da resposta final (Pontos fortes / Riscos / Recomendações, sempre citando a fonte).
+
+**Memória persistente**
+
+O arquivo *memory.json* guarda o último município consultado, permitindo que o usuário faça perguntas como "e em 2023?" sem precisar reespecificar o ente. A memória é atualizada tanto pela sidebar quanto pelas próprias ferramentas.
+
+### Extração robusta de dados contábeis
+
+Um dos desafios mais interessantes foi a extração por regex das contas no **SICONFI**. Os nomes das contas variam sutilmente entre exercícios e entes ("DÍVIDA CONSOLIDADA - DC (I)", "DÍVIDA CONSOLIDADA", etc.). Criei funções auxiliares como *extrair_dc_rcl()* e *extrair_dtp_rcl()* que tentam múltiplos padrões (*fullmatch* primeiro, contains como *fallback*), garantindo resiliência.
+
+A validação do ano fiscal fechado também é crítica:
+
+```Python
+def ultimo_ano_fechado():
+    hoje = date.today()
+    if (hoje.month, hoje.day) >= (4, 30):
+        return hoje.year - 1
+    return hoje.year - 2
+```
+
+Isso impede que o agente tente consultar dados que ainda não foram consolidados no SICONFI, uma fonte comum de erros em análises ingênuas.
+
+### Interface Streamlit
+
+A UI foi pensada para dois perfis de usuário:
+
+* Aba "Guia de Uso" — onboarding com exemplos de perguntas, limitações e referências normativas.
+* Aba "Chat" — interface conversacional com *st.chat_message*, *spinner* durante a análise e histórico persistente em* st.session_state*.
+  
+A sidebar contém:
+
+* Seletor cascata UF → Município (via **API** do **IBGE**, com *@st.cache_data(ttl=3600)* para evitar requisições repetidas).
+* Botão de limpar conversa.
+* **Disclaimer** legal em destaque, deixando claro que a ferramenta é educacional e não substitui auditoria oficial.
+  
+Um **rodapé** fixo com adaptação automática para o tema escuro fecha a interface.
+
+
+### Limitações e lições aprendidas
+
+* **Alucinação do LLM:** mitigada pelo system prompt restritivo e pela obrigatoriedade de tool calling para qualquer valor numérico.
+* **Latência:** consultas de séries longas (ex.: 2019–2025) disparam múltiplas chamadas à API do SICONFI — o gerar_relatorio_completo foi criado justamente para consolidar isso em uma única extração.
+* **Heterogeneidade dos dados:** alguns municípios não publicam todos os anexos; o agente trata esses casos com mensagens claras em vez de quebrar.
+* **Custo de tokens:** o histórico é truncado (historico_anterior = messages[-4:-1]) para manter o contexto gerenciável.
