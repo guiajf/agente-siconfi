@@ -17,16 +17,7 @@ Neste artigo, exploramos o código, explicando a arquitetura, os métodos, as fu
 
 O projeto segue o padrão clássico de Agente com **Tool Calling**:
 
-┌─────────────────┐       ┌──────────────┐       ┌─────────────────┐
-│   Usuário       │──────▶│  Streamlit   │──────▶│  LLM (Groq)     │
-│ (pergunta NLP)  │       │  (UI/UX)     │       │  gpt-oss-120b   │
-└─────────────────┘       └──────────────┘       └────────┬────────┘
-                                                          │
-                                                          ▼
-┌─────────────────┐       ┌──────────────┐       ┌─────────────────┐
-│   SICONFI       │◀──────│  siconfipy   │◀──────│  Ferramentas    │
-│   IBGE API      │       │  + requests  │       │  (16 tools)     │
-└─────────────────┘       └──────────────┘       └─────────────────┘
+![](arquitetura_siconfi_assistant.png)
 
 
 O modelo não calcula nada sozinho — ele decide qual ferramenta chamar, com quais argumentos, e o **Python** executa. Essa separação entre raciocínio (**LLM**) e execução (**Python**) é o que garante confiabilidade contábil: os números vêm sempre da fonte oficial.
