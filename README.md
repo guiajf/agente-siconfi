@@ -146,7 +146,7 @@ Um **rodapé** fixo com adaptação automática para o tema escuro fecha a inter
 ### Limitações e lições aprendidas
 
 * **Alucinação do LLM:** mitigada pelo system prompt restritivo e pela obrigatoriedade de tool calling para qualquer valor numérico.
-* **Latência:** consultas de séries longas (ex.: 2019–2025) disparam múltiplas chamadas à API do SICONFI — o gerar_relatorio_completo foi criado justamente para consolidar isso em uma única extração.
+* **Latência:** consultas de séries longas (ex.: 2019–2025) disparam múltiplas chamadas à API do SICONFI; o *gerar_relatorio_completo* foi criado justamente para consolidar isso em uma única extração.
 * **Heterogeneidade dos dados:** alguns municípios não publicam todos os anexos; o agente trata esses casos com mensagens claras em vez de quebrar.
 * **Custo de tokens:** o histórico é truncado (historico_anterior = messages[-4:-1]) para manter o contexto gerenciável.
 
@@ -159,6 +159,7 @@ Um **rodapé** fixo com adaptação automática para o tema escuro fecha a inter
 
 ### Conclusão
 
-O Agente Fiscal SICONFI é um exemplo prático de como LLMs + tool calling + dados públicos podem democratizar o acesso à análise técnica de alto nível. Em vez de substituir o analista, a ferramenta amplifica sua capacidade: o profissional deixa de gastar horas extraindo números e passa a focar no que realmente importa — a interpretação, o diagnóstico e a recomendação.
-O código está disponível no meu GitHub (@guiajf) e a aplicação pode ser acessada em ferreiraguilher.me.
-Se você trabalha com finanças públicas, controle externo ou tecnologia cívica, vamos trocar uma ideia nos comentários 👇
+O Agente Fiscal SICONFI é um exemplo prático de como LLMs + tool calling + dados públicos podem democratizar o acesso à análise técnica de alto nível. Em vez de substituir o analista, a ferramenta amplifica sua capacidade: o profissional deixa de gastar horas extraindo números e passa a focar no que realmente importa: a interpretação, o diagnóstico e a recomendação.
+
+O código está disponível https://github.com/guiajf/agente-siconfi.
+
