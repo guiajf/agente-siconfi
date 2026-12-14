@@ -163,3 +163,8 @@ O Agente Fiscal SICONFI é um exemplo prático de como LLMs + tool calling + dad
 
 O código está disponível https://github.com/guiajf/agente-siconfi.
 
+---
+
+Guilherme Ferreira | Análise fiscal com IA | Python • Streamlit • LLMs
+#DataScience #LLM #Streamlit #FinançasPúblicas #SICONFI #GovTech #Python #ToolCalling #AnáliseFiscal #TesouroNacional
+
