@@ -172,6 +172,7 @@ A lógica deste agente é estritamente baseada em normativos oficiais:
 O Agente Fiscal SICONFI é um exemplo prático de como LLMs + tool calling + dados públicos podem facilitar o acesso à análise técnica de alto nível. Em vez de substituir o analista, a ferramenta amplifica sua capacidade: o profissional deixa de gastar horas extraindo números e passa a focar no que realmente importa: a interpretação, o diagnóstico e a recomendação.
 
 O código está disponível em: https://github.com/guiajf/agente-siconfi.
+
 A aplicação está disponível em: agente-siconfi.streamlit.app.
 
 ---
