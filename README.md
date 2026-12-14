@@ -134,7 +134,7 @@ A UI foi pensada para dois perfis de usuário:
 * Aba "Guia de Uso" — onboarding com exemplos de perguntas, limitações e referências normativas.
 * Aba "Chat" — interface conversacional com *st.chat_message*, *spinner* durante a análise e histórico persistente em* st.session_state*.
   
-A sidebar contém:
+A barra lateral contém:
 
 * Seletor cascata UF → Município (via **API** do **IBGE**, com *@st.cache_data(ttl=3600)* para evitar requisições repetidas).
 * Botão de limpar conversa.
@@ -155,7 +155,7 @@ Um **rodapé** fixo com adaptação automática para o tema escuro fecha a inter
 * Deploy na Hostinger com autenticação multiusuário.
 * Integração com dados do INMET para cruzar risco climático e capacidade fiscal.
 * Exportação do relatório em PDF/Markdown.
-* Cache em Redis para acelerar consultas repetidas entre usuários.
+
 
 ### Referências técnicas e normativas
 
@@ -169,7 +169,7 @@ A lógica deste agente é estritamente baseada em normativos oficiais:
 
 ### Conclusão
 
-O Agente Fiscal SICONFI é um exemplo prático de como LLMs + tool calling + dados públicos podem facilitar o acesso à análise técnica de alto nível. Em vez de substituir o analista, a ferramenta amplifica sua capacidade: o profissional deixa de gastar horas extraindo números e passa a focar no que realmente importa: a interpretação, o diagnóstico e a recomendação.
+O Agente Fiscal SICONFI é um exemplo prático de como **LLMs** + *tool calling* + dados públicos podem facilitar o acesso à análise técnica de alto nível. Em vez de substituir o analista, a ferramenta amplifica sua capacidade: o profissional deixa de gastar horas extraindo números e passa a focar no que realmente importa: a interpretação, o diagnóstico e a recomendação.
 
 O código está disponível em: https://github.com/guiajf/agente-siconfi.
 
