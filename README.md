@@ -13,6 +13,7 @@ técnica.
 
 Neste artigo, exploramos o código, explicando a arquitetura, os métodos, as funções e as decisões tomadas.
 
+
 ### Arquitetura geral
 
 O projeto segue o padrão clássico de Agente com **Tool Calling**:
@@ -21,6 +22,7 @@ O projeto segue o padrão clássico de Agente com **Tool Calling**:
 
 
 O modelo não calcula nada sozinho — ele decide qual ferramenta chamar, com quais argumentos, e o **Python** executa. Essa separação entre raciocínio (**LLM**) e execução (**Python**) é o que garante confiabilidade contábil: os números vêm sempre da fonte oficial.
+
 
 ### Stack tecnológica
 
@@ -34,6 +36,7 @@ O modelo não calcula nada sozinho — ele decide qual ferramenta chamar, com qu
 | JSON | Persistência de memória entre sessões (`memory.json`) |
 | Logging | Rastreabilidade das chamadas (`agent.log`) |
 
+
 ### As ferramentas do agente
 
 Cada ferramenta é uma função Python pura, com assinatura tipada e registrada em dois lugares: no dicionário TOOLS (para execução) e no TOOLS_SCHEMA (para o LLM saber como chamá-la).
@@ -45,16 +48,19 @@ Cada ferramenta é uma função Python pura, com assinatura tipada e registrada 
 *comparar_indicador*: compara endividamento ou pessoal entre dois exercícios, retornando a variação em pontos percentuais.<br>
 *consultar_rgf_bruto*: devolve as contas de pessoal do RGF para inspeção detalhada.
 
+
 **2. Ferramentas de dívida detalhada (RGF Anexo 02)**
 
 *consultar_precatorios*: estoque por categoria (anteriores/posteriores a 05/05/2000).<br>
 *consultar_restos_a_pagar*: RAP processados e não processados.<br>
 *consultar_divida_detalhada*: DC, DCL, deduções (disponibilidade de caixa, haveres financeiros).
 
+
 **3. Ferramentas de balanço e liquidez (DCA)**
 
 *consultar_balanco_patrimonial*: Ativo Total, Circulante, Passivo e PL.<br>
 *consultar_liquidez*: índice de liquidez corrente (AC/PC).
+
 
 **4. Ferramentas orçamentárias (RREO)**
 
@@ -64,10 +70,12 @@ Cada ferramenta é uma função Python pura, com assinatura tipada e registrada 
 *consultar_investimentos*: grupo 4 (natureza de despesa).<br>
 *calcular_resultado_primario*: resultado acima da linha, excluindo despesas financeiras.
 
+
 **5. Ferramentas de síntese**
 
 *gerar_resumo_fiscal*: tabela consolidada para um intervalo de anos.<br>
 *gerar_relatorio_completo*: os 14 indicadores fiscais em série histórica, com interpretação estruturada (pontos fortes, riscos, recomendações).
+
 
 ### Metodologia: como o agente "pensa"
 
